@@ -51,5 +51,11 @@
             android:label="@string/customize_menu"
             android:parentActivityName=".SettingsActivity" />
 
+        <activity
+            android:name=".DataHubActivity"
+            android:exported="false"
+            android:label="@string/data_hub_title"
+            android:parentActivityName=".MainActivity" />
+
     </application>
 </manifest>

@@ -59,10 +59,35 @@ object AdBlocker {
     private val globalBlockedCount = AtomicLong(0L)
     private val perTabBlockedCount = ConcurrentHashMap<String, AtomicInteger>()
 
+    private const val PREF_STATS = "atlas_adblock_stats"
+    private const val KEY_TOTAL_BLOCKED = "total_blocked"
+    private const val ESTIMATED_KB_PER_AD = 57.8
+
+    @Volatile private var statsPrefs: android.content.SharedPreferences? = null
+
     fun syncFromPrefs(ctx: Context) {
         enabled = AppSettings.blockAds(ctx)
         val wl = AppSettings.adblockWhitelist(ctx).mapNotNull { normalizeHost(it) }.toSet()
         snapshot = snapshot.copy(whitelist = wl)
+        val sp = ctx.applicationContext.getSharedPreferences(PREF_STATS, Context.MODE_PRIVATE)
+        statsPrefs = sp
+        if (globalBlockedCount.get() == 0L) {
+            globalBlockedCount.set(sp.getLong(KEY_TOTAL_BLOCKED, 0L))
+        }
+    }
+
+    fun totalBlockedCount(ctx: Context): Long {
+        val sp = ctx.applicationContext.getSharedPreferences(PREF_STATS, Context.MODE_PRIVATE)
+        val persisted = sp.getLong(KEY_TOTAL_BLOCKED, 0L)
+        return maxOf(persisted, globalBlockedCount.get())
+    }
+
+    fun estimatedSavedMb(ctx: Context): Double =
+        (totalBlockedCount(ctx) * ESTIMATED_KB_PER_AD) / 1024.0
+
+    fun flushStats(ctx: Context) {
+        val sp = ctx.applicationContext.getSharedPreferences(PREF_STATS, Context.MODE_PRIVATE)
+        sp.edit().putLong(KEY_TOTAL_BLOCKED, globalBlockedCount.get()).apply()
     }
 
     fun applySubscriptionRules(parsed: ParsedRules) {
@@ -110,7 +135,10 @@ object AdBlocker {
         val blocked = matchesDomainSet(target, snap.blockedDomains) ||
             (thirdParty && matchesDomainSet(target, snap.thirdPartyBlockedDomains))
         if (blocked) {
-            globalBlockedCount.incrementAndGet()
+            val total = globalBlockedCount.incrementAndGet()
+            if (total % 10L == 0L) {
+                statsPrefs?.edit()?.putLong(KEY_TOTAL_BLOCKED, total)?.apply()
+            }
             if (!tabId.isNullOrEmpty()) {
                 perTabBlockedCount.computeIfAbsent(tabId) { AtomicInteger(0) }.incrementAndGet()
             }
@@ -128,6 +156,7 @@ object AdBlocker {
     fun resetCounters() {
         globalBlockedCount.set(0L)
         perTabBlockedCount.clear()
+        statsPrefs?.edit()?.putLong(KEY_TOTAL_BLOCKED, 0L)?.apply()
     }
 
     fun getSnapshotStats(): FilterSnapshot = snapshot

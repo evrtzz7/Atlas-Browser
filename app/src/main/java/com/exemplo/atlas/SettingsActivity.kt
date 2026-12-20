@@ -146,7 +146,7 @@ class SettingsActivity : AppCompatActivity() {
             HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Scripts, filtros, WebDAV, imagens") {
                 showPrefs(getString(R.string.advanced), "cat_advanced")
             },
-            HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser 0.9") {
+            HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser 0.9.2") {
                 showAbout()
             }
         )
@@ -174,14 +174,25 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showAppearanceChooser() {
         val opts = arrayOf(
+            "Editor visual da Home (ao vivo)",
             "Configurações das barras & wallpaper",
             "Personalizar menu 5×2 (arrastar e soltar)"
         )
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.appearance)
             .setItems(opts) { _, which ->
-                if (which == 0) startActivity(Intent(this, ToolbarSettingsActivity::class.java))
-                else startActivity(Intent(this, MenuCustomizerActivity::class.java))
+                when (which) {
+                    0 -> {
+                        val i = Intent(this, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            putExtra(MainActivity.EXTRA_OPEN_APPEARANCE_EDITOR, true)
+                        }
+                        startActivity(i)
+                        finish()
+                    }
+                    1 -> startActivity(Intent(this, ToolbarSettingsActivity::class.java))
+                    else -> startActivity(Intent(this, MenuCustomizerActivity::class.java))
+                }
             }
             .show()
     }
@@ -199,7 +210,7 @@ class SettingsActivity : AppCompatActivity() {
                 when (which) {
                     0 -> showClearDataDialog(false)
                     1 -> showClearDataDialog(true)
-                    2 -> exportBackupLauncher.launch("atlas-backup-0.9.json")
+                    2 -> exportBackupLauncher.launch("atlas-backup-0.9.2.json")
                     3 -> importBackupLauncher.launch(arrayOf("application/json"))
                 }
             }
@@ -233,13 +244,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showAbout() {
         MaterialAlertDialogBuilder(this)
-            .setTitle("Atlas Browser 0.9")
-            .setMessage("Navegador Android minimalista e modular baseado em WebView.\n\nRecursos v0.9:\n• Home com wallpaper full-bleed e monogramas squircle\n• Barra inferior translúcida flutuante ou ancorada\n• Menu paginado 5×2 personalizável\n• AdBlock cosmético + Element Picker + Anti-WebRTC\n• Userscripts com quarentena SHA-256\n• Limpeza granular de 6 categorias com journal ao sair")
+            .setTitle("Atlas Browser 0.9.2")
+            .setMessage("Navegador Android minimalista e modular baseado em WebView.\n\nRecursos v0.9.2 (fluxos Via 7.6.1):\n• Editor visual ao vivo em 5 abas sobre o wallpaper\n• Omnibox translúcida direto sobre a Home\n• Central unificada Favoritos | Histórico | Páginas salvas\n• Contador persistente de AdBlock + MB economizados\n• Barra de abas opcional + Título/URL/Domínio\n• Config. do site em 4 grupos (Conteúdo/Básico/Permissões/Avançado)\n\nBase v0.9:\n• Home com wallpaper full-bleed e monogramas squircle\n• Barra inferior translúcida flutuante ou ancorada\n• Menu paginado 5×2 personalizável\n• AdBlock cosmético + Element Picker + Anti-WebRTC\n• Userscripts com quarentena SHA-256\n• Limpeza granular de 6 categorias com journal ao sair")
             .setPositiveButton(R.string.ok, null)
             .show()
     }
 
-    fun launchExport() = exportBackupLauncher.launch("atlas-backup-0.9.json")
+    fun launchExport() = exportBackupLauncher.launch("atlas-backup-0.9.2.json")
     fun launchImport() = importBackupLauncher.launch(arrayOf("application/json"))
 
     private class RowAdapter(private val rows: List<HubRow>) : RecyclerView.Adapter<RowAdapter.VH>() {
@@ -282,6 +293,14 @@ class SettingsActivity : AppCompatActivity() {
                 }
             }
 
+            findPreference<Preference>("adblock_stats")?.setOnPreferenceClickListener {
+                showAdblockStatsDialog(); true
+            }
+            findPreference<Preference>("adblock_stats")?.let { pref ->
+                val count = AdBlocker.totalBlockedCount(requireContext())
+                val mb = String.format(java.util.Locale.US, "%.1f", AdBlocker.estimatedSavedMb(requireContext()))
+                pref.summary = "$count anúncios bloqueados, $mb MB economizados"
+            }
             findPreference<Preference>("manage_filters")?.setOnPreferenceClickListener {
                 showFiltersDialog(); true
             }
@@ -297,6 +316,27 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<Preference>("import_backup")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchImport(); true
             }
+        }
+
+        private fun showAdblockStatsDialog() {
+            val ctx = requireContext()
+            val count = AdBlocker.totalBlockedCount(ctx)
+            val mb = String.format(java.util.Locale.US, "%.1f", AdBlocker.estimatedSavedMb(ctx))
+            val rules = AdBlocker.getSnapshotStats().blockedDomains.size
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.adblock_stats_title)
+                .setMessage(
+                    "$count anúncios bloqueados\n" +
+                    "$mb MB economizados (estimado)\n" +
+                    "$rules domínios ativos no bloqueador"
+                )
+                .setNeutralButton("Zerar contador") { _, _ ->
+                    AdBlocker.resetCounters()
+                    findPreference<Preference>("adblock_stats")?.summary = "0 anúncios bloqueados, 0.0 MB economizados"
+                    Toast.makeText(ctx, "Estatísticas zeradas", Toast.LENGTH_SHORT).show()
+                }
+                .setPositiveButton(R.string.ok, null)
+                .show()
         }
 
         private fun showFiltersDialog() {

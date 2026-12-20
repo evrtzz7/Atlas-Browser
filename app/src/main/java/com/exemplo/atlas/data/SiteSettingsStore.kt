@@ -14,12 +14,21 @@ data class SiteSettings(
     val darkMode: Boolean? = null,
     val webrtcDisabled: Boolean? = null,
     val thirdPartyCookies: Boolean? = null,
+    val showImages: Boolean? = null,
+    val popupsAllowed: Boolean? = null,
+    val locationAllowed: Boolean? = null,
+    val cameraAllowed: Boolean? = null,
+    val micAllowed: Boolean? = null,
+    val openAppAllowed: Boolean? = null,
+    val redirectAllowed: Boolean? = null,
     val cosmeticRules: List<String> = emptyList()
 ) {
     fun isEmpty(): Boolean =
         jsEnabled == null && adBlockEnabled == null && desktopMode == null &&
             darkMode == null && webrtcDisabled == null && thirdPartyCookies == null &&
-            cosmeticRules.isEmpty()
+            showImages == null && popupsAllowed == null && locationAllowed == null &&
+            cameraAllowed == null && micAllowed == null && openAppAllowed == null &&
+            redirectAllowed == null && cosmeticRules.isEmpty()
 }
 
 data class ResolvedSiteSettings(
@@ -30,6 +39,13 @@ data class ResolvedSiteSettings(
     val darkMode: Boolean,
     val webrtcDisabled: Boolean,
     val thirdPartyCookies: Boolean,
+    val showImages: Boolean,
+    val popupsAllowed: Boolean,
+    val locationAllowed: Boolean,
+    val cameraAllowed: Boolean,
+    val micAllowed: Boolean,
+    val openAppAllowed: Boolean,
+    val redirectAllowed: Boolean,
     val cosmeticRules: List<String>,
     val relaxedThisSession: Boolean
 )
@@ -92,6 +108,13 @@ object SiteSettingsStore {
                     darkMode = obj.optNullableBoolean("dark"),
                     webrtcDisabled = obj.optNullableBoolean("webrtc_off"),
                     thirdPartyCookies = obj.optNullableBoolean("cookies_3p"),
+                    showImages = obj.optNullableBoolean("images"),
+                    popupsAllowed = obj.optNullableBoolean("popups"),
+                    locationAllowed = obj.optNullableBoolean("location"),
+                    cameraAllowed = obj.optNullableBoolean("camera"),
+                    micAllowed = obj.optNullableBoolean("mic"),
+                    openAppAllowed = obj.optNullableBoolean("open_app"),
+                    redirectAllowed = obj.optNullableBoolean("redirect"),
                     cosmeticRules = rules
                 )
                 if (!s.isEmpty()) map[host] = s
@@ -112,6 +135,13 @@ object SiteSettingsStore {
                 s.darkMode?.let { put("dark", it) }
                 s.webrtcDisabled?.let { put("webrtc_off", it) }
                 s.thirdPartyCookies?.let { put("cookies_3p", it) }
+                s.showImages?.let { put("images", it) }
+                s.popupsAllowed?.let { put("popups", it) }
+                s.locationAllowed?.let { put("location", it) }
+                s.cameraAllowed?.let { put("camera", it) }
+                s.micAllowed?.let { put("mic", it) }
+                s.openAppAllowed?.let { put("open_app", it) }
+                s.redirectAllowed?.let { put("redirect", it) }
                 if (s.cosmeticRules.isNotEmpty()) {
                     put("cosmetic", JSONArray(s.cosmeticRules))
                 }
@@ -148,6 +178,13 @@ object SiteSettingsStore {
             darkMode = o?.darkMode ?: AppSettings.algorithmicDark(ctx),
             webrtcDisabled = if (relaxed) false else (o?.webrtcDisabled ?: AppSettings.webrtcBlock(ctx)),
             thirdPartyCookies = o?.thirdPartyCookies ?: AppSettings.thirdPartyCookies(ctx),
+            showImages = o?.showImages ?: AppSettings.showImages(ctx),
+            popupsAllowed = o?.popupsAllowed ?: false,
+            locationAllowed = o?.locationAllowed ?: true,
+            cameraAllowed = o?.cameraAllowed ?: true,
+            micAllowed = o?.micAllowed ?: true,
+            openAppAllowed = o?.openAppAllowed ?: true,
+            redirectAllowed = o?.redirectAllowed ?: true,
             cosmeticRules = if (relaxed) emptyList() else (o?.cosmeticRules ?: emptyList()),
             relaxedThisSession = relaxed
         )
@@ -168,6 +205,9 @@ object SiteSettingsStore {
         val map = load(ctx)
         if (map.remove(host) != null) save(ctx, map)
     }
+
+    @Synchronized
+    fun allHosts(ctx: Context): List<String> = load(ctx).keys.sorted()
 
     fun exportJson(ctx: Context): JSONObject =
         runCatching { JSONObject(prefs(ctx).getString(KEY_MAP, "{}") ?: "{}") }.getOrDefault(JSONObject())

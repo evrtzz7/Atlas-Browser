@@ -19,9 +19,13 @@ class ToolbarSettingsActivity : AppCompatActivity() {
     private lateinit var btnPosTop: TextView
     private lateinit var btnStyleFloating: TextView
     private lateinit var btnStyleDocked: TextView
+    private lateinit var btnUrlModeTitle: TextView
+    private lateinit var btnUrlModeUrl: TextView
+    private lateinit var btnUrlModeDomain: TextView
     private lateinit var cardHideAlways: LinearLayout
     private lateinit var cardHideScroll: LinearLayout
     private lateinit var cardHideTap: LinearLayout
+    private lateinit var switchTabStrip: SwitchCompat
     private lateinit var switchColorMode: SwitchCompat
 
     private val pickWallpaper = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -44,9 +48,13 @@ class ToolbarSettingsActivity : AppCompatActivity() {
         btnPosTop = findViewById(R.id.btnPosTop)
         btnStyleFloating = findViewById(R.id.btnStyleFloating)
         btnStyleDocked = findViewById(R.id.btnStyleDocked)
+        btnUrlModeTitle = findViewById(R.id.btnUrlModeTitle)
+        btnUrlModeUrl = findViewById(R.id.btnUrlModeUrl)
+        btnUrlModeDomain = findViewById(R.id.btnUrlModeDomain)
         cardHideAlways = findViewById(R.id.cardHideAlways)
         cardHideScroll = findViewById(R.id.cardHideScroll)
         cardHideTap = findViewById(R.id.cardHideTap)
+        switchTabStrip = findViewById(R.id.switchTabStrip)
         switchColorMode = findViewById(R.id.switchColorMode)
 
         findViewById<ImageButton>(R.id.btnBackToolbar).setOnClickListener { finish() }
@@ -56,10 +64,17 @@ class ToolbarSettingsActivity : AppCompatActivity() {
         btnStyleFloating.setOnClickListener { AppSettings.setToolbarStyle(this, "floating"); syncUi() }
         btnStyleDocked.setOnClickListener { AppSettings.setToolbarStyle(this, "docked"); syncUi() }
 
+        btnUrlModeTitle.setOnClickListener { AppSettings.setUrlContentMode(this, "title"); syncUi() }
+        btnUrlModeUrl.setOnClickListener { AppSettings.setUrlContentMode(this, "url"); syncUi() }
+        btnUrlModeDomain.setOnClickListener { AppSettings.setUrlContentMode(this, "domain"); syncUi() }
+
         cardHideAlways.setOnClickListener { AppSettings.setToolbarAutoHide(this, "always"); syncUi() }
         cardHideScroll.setOnClickListener { AppSettings.setToolbarAutoHide(this, "scroll"); syncUi() }
         cardHideTap.setOnClickListener { AppSettings.setToolbarAutoHide(this, "tap"); syncUi() }
 
+        switchTabStrip.setOnCheckedChangeListener { _, checked ->
+            AppSettings.setTabStripEnabled(this, checked)
+        }
         switchColorMode.setOnCheckedChangeListener { _, checked ->
             AppSettings.setColorMode(this, checked)
             syncUi()
@@ -79,7 +94,9 @@ class ToolbarSettingsActivity : AppCompatActivity() {
     private fun syncUi() {
         val pos = AppSettings.toolbarPosition(this)
         val style = AppSettings.toolbarStyle(this)
+        val urlMode = AppSettings.urlContentMode(this)
         val hide = AppSettings.toolbarAutoHide(this)
+        val strip = AppSettings.tabStripEnabled(this)
         val color = AppSettings.colorMode(this)
 
         btnPosBottom.setBackgroundResource(if (pos == "bottom") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
@@ -88,10 +105,15 @@ class ToolbarSettingsActivity : AppCompatActivity() {
         btnStyleFloating.setBackgroundResource(if (style == "floating") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
         btnStyleDocked.setBackgroundResource(if (style == "docked") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
 
+        btnUrlModeTitle.setBackgroundResource(if (urlMode == "title") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+        btnUrlModeUrl.setBackgroundResource(if (urlMode == "url") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+        btnUrlModeDomain.setBackgroundResource(if (urlMode == "domain") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+
         cardHideAlways.setBackgroundResource(if (hide == "always") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
         cardHideScroll.setBackgroundResource(if (hide == "scroll") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
         cardHideTap.setBackgroundResource(if (hide == "tap") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
 
+        if (switchTabStrip.isChecked != strip) switchTabStrip.isChecked = strip
         if (switchColorMode.isChecked != color) switchColorMode.isChecked = color
 
         preview.isTop = pos == "top"

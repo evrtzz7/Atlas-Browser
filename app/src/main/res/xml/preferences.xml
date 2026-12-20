@@ -38,6 +38,10 @@
             android:key="block_ads"
             android:title="Bloqueio de anúncios"
             android:defaultValue="true" />
+        <Preference
+            android:key="adblock_stats"
+            android:title="Estatísticas de bloqueio"
+            android:summary="Toque para ver anúncios bloqueados e MB economizados" />
         <SwitchPreferenceCompat
             android:key="webrtc_block"
             android:title="Bloquear vazamento WebRTC"
@@ -47,6 +51,11 @@
             android:key="dnt_enabled"
             android:title="Não rastrear (DNT)"
             android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="do_not_sell_data"
+            android:title="Não vender ou compartilhar dados"
+            android:summary="Envia sinal GPC (experimental)"
+            android:defaultValue="false" />
         <SwitchPreferenceCompat
             android:key="prefer_https"
             android:title="Preferir HTTPS"
@@ -70,6 +79,25 @@
             android:key="show_images"
             android:title="Mostrar imagens"
             android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="force_zoom"
+            android:title="Ativar zoom forçado"
+            android:summary="Permite pinça mesmo em sites que bloqueiam"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="web_debug_enabled"
+            android:title="Depuração de página da web"
+            android:summary="Habilita inspeção remota via Chrome DevTools"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="disable_custom_tabs"
+            android:title="Desativar Custom Tabs"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="ignore_ssl_warnings"
+            android:title="Ignorar avisos de certificado SSL"
+            android:summary="Use com cautela em redes locais"
+            android:defaultValue="false" />
         <Preference
             android:key="manage_filters"
             android:title="Listas de filtros"

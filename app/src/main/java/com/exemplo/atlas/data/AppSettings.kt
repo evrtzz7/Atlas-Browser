@@ -33,6 +33,7 @@ object AppSettings {
     fun algorithmicDark(ctx: Context): Boolean = prefs(ctx).getBoolean("algorithmic_dark", true)
     fun webrtcBlock(ctx: Context): Boolean = prefs(ctx).getBoolean("webrtc_block", true)
     fun dntEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("dnt_enabled", true)
+    fun doNotSellData(ctx: Context): Boolean = prefs(ctx).getBoolean("do_not_sell_data", false)
     fun thirdPartyCookies(ctx: Context): Boolean = prefs(ctx).getBoolean("third_party_cookies", false)
     fun preferHttps(ctx: Context): Boolean = prefs(ctx).getBoolean("prefer_https", true)
 
@@ -45,7 +46,7 @@ object AppSettings {
     fun orientationMode(ctx: Context): String = prefs(ctx).getString("orientation_mode", "auto") ?: "auto"
     fun setOrientationMode(ctx: Context, v: String) { prefs(ctx).edit().putString("orientation_mode", v).apply() }
 
-    // v0.9 Toolbar settings
+    // v0.9 + v0.9.2 Toolbar settings
     fun toolbarPosition(ctx: Context): String = prefs(ctx).getString("toolbar_position", "bottom") ?: "bottom"
     fun setToolbarPosition(ctx: Context, v: String) { prefs(ctx).edit().putString("toolbar_position", v).apply() }
 
@@ -57,6 +58,77 @@ object AppSettings {
 
     fun colorMode(ctx: Context): Boolean = prefs(ctx).getBoolean("toolbar_color_mode", false)
     fun setColorMode(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("toolbar_color_mode", v).apply() }
+
+    fun tabStripEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("tab_strip_enabled", false)
+    fun setTabStripEnabled(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("tab_strip_enabled", v).apply() }
+
+    // domain | url | title
+    fun urlContentMode(ctx: Context): String = prefs(ctx).getString("url_content_mode", "domain") ?: "domain"
+    fun setUrlContentMode(ctx: Context, v: String) { prefs(ctx).edit().putString("url_content_mode", v).apply() }
+
+    // v0.9.2 Advanced toggles from Via video
+    fun forceZoom(ctx: Context): Boolean = prefs(ctx).getBoolean("force_zoom", false)
+    fun webDebugEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("web_debug_enabled", false)
+    fun disableCustomTabs(ctx: Context): Boolean = prefs(ctx).getBoolean("disable_custom_tabs", false)
+    fun ignoreSslWarnings(ctx: Context): Boolean = prefs(ctx).getBoolean("ignore_ssl_warnings", false)
+
+    // v0.9.2 Live Appearance Editor (Home Page)
+    fun logoMode(ctx: Context): String = prefs(ctx).getString("home_logo_mode", "default") ?: "default"
+    fun setLogoMode(ctx: Context, v: String) { prefs(ctx).edit().putString("home_logo_mode", v).apply() }
+
+    fun logoCustomText(ctx: Context): String = prefs(ctx).getString("home_logo_text", "ATLAS") ?: "ATLAS"
+    fun setLogoCustomText(ctx: Context, v: String) { prefs(ctx).edit().putString("home_logo_text", v).apply() }
+
+    fun searchRadiusDp(ctx: Context): Int = prefs(ctx).getInt("home_search_radius", 24).coerceIn(0, 28)
+    fun setSearchRadiusDp(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_radius", v.coerceIn(0, 28)).apply() }
+
+    fun searchOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_search_opacity", 88).coerceIn(0, 100)
+    fun setSearchOpacityPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_opacity", v.coerceIn(0, 100)).apply() }
+
+    fun searchBorderWidthDp(ctx: Context): Int = prefs(ctx).getInt("home_search_border_w", 1).coerceIn(0, 4)
+    fun setSearchBorderWidthDp(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_border_w", v.coerceIn(0, 4)).apply() }
+
+    fun searchBorderOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_search_border_op", 28).coerceIn(0, 100)
+    fun setSearchBorderOpacityPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_border_op", v.coerceIn(0, 100)).apply() }
+
+    fun homeBgTheme(ctx: Context): String = prefs(ctx).getString("home_bg_theme", "auto") ?: "auto"
+    fun setHomeBgTheme(ctx: Context, v: String) { prefs(ctx).edit().putString("home_bg_theme", v).apply() }
+
+    fun homeScrimOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_scrim_opacity", 26).coerceIn(0, 80)
+    fun setHomeScrimOpacityPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_scrim_opacity", v.coerceIn(0, 80)).apply() }
+
+    fun shortcutColumns(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_cols", 5).coerceIn(4, 7)
+    fun setShortcutColumns(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_shortcut_cols", v.coerceIn(4, 7)).apply() }
+
+    fun shortcutSizeDp(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_size", 46).coerceIn(36, 64)
+    fun setShortcutSizeDp(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_shortcut_size", v.coerceIn(36, 64)).apply() }
+
+    fun shortcutRadiusPct(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_radius_pct", 28).coerceIn(0, 100)
+    fun setShortcutRadiusPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_shortcut_radius_pct", v.coerceIn(0, 100)).apply() }
+
+    fun shortcutTextOnly(ctx: Context): Boolean = prefs(ctx).getBoolean("home_shortcut_text_only", false)
+    fun setShortcutTextOnly(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("home_shortcut_text_only", v).apply() }
+
+    fun shortcutTransparent(ctx: Context): Boolean = prefs(ctx).getBoolean("home_shortcut_transparent", false)
+    fun setShortcutTransparent(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("home_shortcut_transparent", v).apply() }
+
+    fun resetAppearance(ctx: Context) {
+        prefs(ctx).edit()
+            .remove("home_logo_mode")
+            .remove("home_logo_text")
+            .remove("home_search_radius")
+            .remove("home_search_opacity")
+            .remove("home_search_border_w")
+            .remove("home_search_border_op")
+            .remove("home_bg_theme")
+            .remove("home_scrim_opacity")
+            .remove("home_shortcut_cols")
+            .remove("home_shortcut_size")
+            .remove("home_shortcut_radius_pct")
+            .remove("home_shortcut_text_only")
+            .remove("home_shortcut_transparent")
+            .apply()
+    }
 
     fun uaPreset(ctx: Context): UserAgentPreset =
         UserAgentPreset.fromId(prefs(ctx).getString("ua_preset", "android"))

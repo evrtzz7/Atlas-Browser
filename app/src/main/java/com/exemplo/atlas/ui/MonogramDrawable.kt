@@ -14,7 +14,9 @@ class MonogramDrawable(
     private val letter: String,
     private val seed: String,
     private val darkMode: Boolean,
-    private val overWallpaper: Boolean = false
+    private val overWallpaper: Boolean = false,
+    private val radiusPct: Int = 28,
+    private val transparentBg: Boolean = false
 ) : Drawable() {
 
     private val rect = RectF()
@@ -30,15 +32,15 @@ class MonogramDrawable(
 
     init {
         val base = PALETTE[abs(seed.hashCode()) % PALETTE.size]
-        fillPaint.color = if (overWallpaper) {
-            Color.argb(if (darkMode) 76 else 185, Color.red(base), Color.green(base), Color.blue(base))
-        } else {
-            Color.argb(if (darkMode) 52 else 36, Color.red(base), Color.green(base), Color.blue(base))
+        fillPaint.color = when {
+            transparentBg -> Color.TRANSPARENT
+            overWallpaper -> Color.argb(if (darkMode) 76 else 185, Color.red(base), Color.green(base), Color.blue(base))
+            else -> Color.argb(if (darkMode) 52 else 36, Color.red(base), Color.green(base), Color.blue(base))
         }
-        strokePaint.color = if (darkMode || overWallpaper) {
-            Color.argb(42, 255, 255, 255)
-        } else {
-            Color.argb(24, 0, 0, 0)
+        strokePaint.color = when {
+            transparentBg -> Color.TRANSPARENT
+            darkMode || overWallpaper -> Color.argb(42, 255, 255, 255)
+            else -> Color.argb(24, 0, 0, 0)
         }
         textPaint.color = if (overWallpaper || darkMode) Color.WHITE else base
     }
@@ -47,11 +49,13 @@ class MonogramDrawable(
         val b = bounds
         val pad = 1f
         rect.set(b.left + pad, b.top + pad, b.right - pad, b.bottom - pad)
-        val radius = rect.width() * 0.28f
-        canvas.drawRoundRect(rect, radius, radius, fillPaint)
-        canvas.drawRoundRect(rect, radius, radius, strokePaint)
+        val radius = rect.width() * (radiusPct.coerceIn(0, 100) / 200f)
+        if (!transparentBg) {
+            canvas.drawRoundRect(rect, radius, radius, fillPaint)
+            canvas.drawRoundRect(rect, radius, radius, strokePaint)
+        }
 
-        textPaint.textSize = rect.height() * 0.44f
+        textPaint.textSize = rect.height() * (if (transparentBg) 0.50f else 0.44f)
         val fm = textPaint.fontMetrics
         val baseline = rect.centerY() - (fm.ascent + fm.descent) / 2f
         val label = letter.trim().take(1).uppercase().ifEmpty { "•" }

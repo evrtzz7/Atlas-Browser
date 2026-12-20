@@ -9,6 +9,8 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.widget.HorizontalScrollView
 import android.net.Uri
 import android.os.Bundle
 import android.print.PrintAttributes
@@ -91,6 +93,10 @@ import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        const val EXTRA_OPEN_APPEARANCE_EDITOR = "open_appearance_editor"
+    }
+
     private lateinit var webContainer: FrameLayout
     private lateinit var homeView: View
     private lateinit var homeWallpaper: ImageView
@@ -112,8 +118,17 @@ class MainActivity : AppCompatActivity() {
     private lateinit var findInput: EditText
     private lateinit var findCount: TextView
 
-    private lateinit var omniboxOverlay: LinearLayout
+    private lateinit var omniboxOverlay: FrameLayout
+    private lateinit var omniboxCard: LinearLayout
     private lateinit var omniboxInput: EditText
+
+    private lateinit var tabStripScroll: HorizontalScrollView
+    private lateinit var tabStripContainer: LinearLayout
+
+    private lateinit var appearanceEditorDock: LinearLayout
+    private lateinit var appearanceTabsRow: LinearLayout
+    private lateinit var appearanceBody: LinearLayout
+    private var activeAppearanceTab = 0
 
     private lateinit var ttsBar: LinearLayout
     private lateinit var ttsStatus: TextView
@@ -127,6 +142,23 @@ class MainActivity : AppCompatActivity() {
     private var defaultBarColor = 0
 
     private lateinit var ttsController: TtsReaderController
+
+    private val dataHubLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val url = result.data?.getStringExtra(DataHubActivity.EXTRA_OPEN_URL)
+        if (!url.isNullOrBlank()) loadInCurrentTab(url)
+    }
+
+    private val appearanceWallpaperPicker = registerForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val ok = WallpaperManager.saveFromUri(this, uri)
+            refreshWallpaper()
+            Toast.makeText(this, if (ok) "Wallpaper atualizado!" else "Falha ao carregar imagem", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -163,12 +195,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         applyToolbarPreferences()
+        if (intent?.getBooleanExtra(EXTRA_OPEN_APPEARANCE_EDITOR, false) == true) {
+            openAppearanceEditor()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         val url = intent.dataString
         if (!url.isNullOrBlank()) createTab(url, incognito = false, switchTo = true)
+        if (intent.getBooleanExtra(EXTRA_OPEN_APPEARANCE_EDITOR, false)) {
+            loadInCurrentTab(UrlUtils.HOME_URL)
+            openAppearanceEditor()
+        }
     }
 
     override fun onResume() {
@@ -181,6 +220,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        AdBlocker.flushStats(this)
         currentTab()?.webView?.onPause()
     }
 
@@ -192,6 +232,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        AdBlocker.flushStats(this)
         ttsController.shutdown()
         tabs.forEach { tab ->
             runCatching {
@@ -226,7 +267,18 @@ class MainActivity : AppCompatActivity() {
         findCount = findViewById(R.id.findCount)
 
         omniboxOverlay = findViewById(R.id.omniboxOverlay)
+        omniboxCard = findViewById(R.id.omniboxCard)
         omniboxInput = findViewById(R.id.omniboxInput)
+
+        tabStripScroll = findViewById(R.id.tabStripScroll)
+        tabStripContainer = findViewById(R.id.tabStripContainer)
+
+        appearanceEditorDock = findViewById(R.id.appearanceEditorDock)
+        appearanceTabsRow = findViewById(R.id.appearanceTabsRow)
+        appearanceBody = findViewById(R.id.appearanceBody)
+        findViewById<TextView>(R.id.btnCloseAppearanceEditor).setOnClickListener {
+            appearanceEditorDock.visibility = View.GONE
+        }
 
         ttsBar = findViewById(R.id.ttsBar)
         ttsStatus = findViewById(R.id.ttsStatus)
@@ -248,6 +300,29 @@ class MainActivity : AppCompatActivity() {
                 lp.bottomMargin = sys.bottom + (if (floating) dp(8) else 0)
             }
             unifiedBar.layoutParams = lp
+            val omLp = omniboxCard.layoutParams as FrameLayout.LayoutParams
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            if (isTop) {
+                omLp.gravity = Gravity.TOP
+                omLp.topMargin = sys.top + dp(8)
+                omLp.bottomMargin = 0
+            } else {
+                omLp.gravity = Gravity.BOTTOM
+                omLp.topMargin = 0
+                omLp.bottomMargin = maxOf(sys.bottom, ime.bottom) + dp(8)
+            }
+            omniboxCard.layoutParams = omLp
+            val tsLp = tabStripScroll.layoutParams as FrameLayout.LayoutParams
+            if (isTop) {
+                tsLp.gravity = Gravity.TOP
+                tsLp.topMargin = sys.top + dp(70)
+                tsLp.bottomMargin = 0
+            } else {
+                tsLp.gravity = Gravity.BOTTOM
+                tsLp.topMargin = 0
+                tsLp.bottomMargin = sys.bottom + dp(70)
+            }
+            tabStripScroll.layoutParams = tsLp
             insets
         }
     }
@@ -267,46 +342,62 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupHomeView() {
-        speedDialGrid.layoutManager = GridLayoutManager(this, 5)
+        speedDialGrid.layoutManager = GridLayoutManager(this, AppSettings.shortcutColumns(this))
+        homeView.setOnLongClickListener {
+            openAppearanceEditor()
+            true
+        }
         refreshWallpaper()
-        refreshSpeedDial()
     }
 
     private fun refreshWallpaper() {
         val loaded = WallpaperManager.load(this)
-        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val sysNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val bgTheme = AppSettings.homeBgTheme(this)
+        val effectiveDark = when (bgTheme) {
+            "dark" -> true
+            "light" -> false
+            else -> sysNight
+        }
+        val scrimAlpha = ((AppSettings.homeScrimOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 220)
         if (loaded != null) {
             homeWallpaper.setImageBitmap(loaded.bitmap)
             homeWallpaper.visibility = View.VISIBLE
-            homeScrim.setBackgroundColor(Color.argb(loaded.scrimAlpha, 0, 0, 0))
-            homeBrandTitle.setTextColor(Color.WHITE)
+            homeScrim.setBackgroundColor(Color.argb(scrimAlpha, 0, 0, 0))
+            homeBrandTitle.setTextColor(if (bgTheme == "light") Color.parseColor("#111318") else Color.WHITE)
         } else {
             homeWallpaper.visibility = View.GONE
             homeScrim.setBackgroundColor(Color.TRANSPARENT)
             homeBrandTitle.setTextColor(getColor(R.color.text_primary))
         }
+        when (AppSettings.logoMode(this)) {
+            "none" -> homeBrandTitle.visibility = View.GONE
+            "text" -> {
+                homeBrandTitle.visibility = View.VISIBLE
+                homeBrandTitle.text = AppSettings.logoCustomText(this).ifBlank { "ATLAS" }
+            }
+            else -> {
+                homeBrandTitle.visibility = View.VISIBLE
+                homeBrandTitle.text = "ATLAS"
+            }
+        }
+        val cols = AppSettings.shortcutColumns(this)
+        (speedDialGrid.layoutManager as? GridLayoutManager)?.spanCount = cols
         speedDialGrid.adapter = SpeedDialAdapter(
             items = Store.shortcuts(this),
-            dark = night,
+            dark = effectiveDark,
             overWallpaper = loaded != null,
+            sizeDp = AppSettings.shortcutSizeDp(this),
+            radiusPct = AppSettings.shortcutRadiusPct(this),
+            textOnly = AppSettings.shortcutTextOnly(this),
+            transparentBg = AppSettings.shortcutTransparent(this),
             onClick = { item -> loadInCurrentTab(item.url) },
             onLongClick = { item -> showShortcutOptions(item) },
             onAdd = { showAddShortcutDialog() }
         )
     }
 
-    private fun refreshSpeedDial() {
-        val loaded = WallpaperManager.hasWallpaper(this)
-        val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-        speedDialGrid.adapter = SpeedDialAdapter(
-            items = Store.shortcuts(this),
-            dark = night,
-            overWallpaper = loaded,
-            onClick = { item -> loadInCurrentTab(item.url) },
-            onLongClick = { item -> showShortcutOptions(item) },
-            onAdd = { showAddShortcutDialog() }
-        )
-    }
+    private fun refreshSpeedDial() = refreshWallpaper()
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupBarAndGestures() {
@@ -359,8 +450,24 @@ class MainActivity : AppCompatActivity() {
         val side = if (isFloating) dp(12) else 0
         lp.marginStart = side
         lp.marginEnd = side
-        unifiedBar.setBackgroundResource(if (isFloating) R.drawable.bg_floating_bar else R.drawable.bg_docked_bar)
+        val baseBg = getColor(R.color.bar_surface_translucent)
+        val alpha = ((AppSettings.searchOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
+        val borderAlpha = ((AppSettings.searchBorderOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
+        val strokeW = dp(AppSettings.searchBorderWidthDp(this))
+        val cornerR = if (isFloating) dp(AppSettings.searchRadiusDp(this)).toFloat() else 0f
+        val barDrawable = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerR
+            setColor(Color.argb(alpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg)))
+            if (strokeW > 0 && borderAlpha > 0) {
+                val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                setStroke(strokeW, Color.argb(borderAlpha, if (isDark) 255 else 0, if (isDark) 255 else 0, if (isDark) 255 else 0))
+            }
+        }
+        unifiedBar.background = barDrawable
         unifiedBar.layoutParams = lp
+        tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this)) View.VISIBLE else View.GONE
+        refreshTabStrip()
         ViewCompat.requestApplyInsets(unifiedBar)
         showUnifiedBar()
     }
@@ -440,6 +547,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    appearanceEditorDock.visibility == View.VISIBLE -> appearanceEditorDock.visibility = View.GONE
                     omniboxOverlay.visibility == View.VISIBLE -> closeOmnibox()
                     findBar.visibility == View.VISIBLE -> {
                         findBar.visibility = View.GONE
@@ -464,6 +572,8 @@ class MainActivity : AppCompatActivity() {
         s.databaseEnabled = !tab.isPrivate
         s.builtInZoomControls = true
         s.displayZoomControls = false
+        if (AppSettings.forceZoom(this)) s.setSupportZoom(true)
+        WebView.setWebContentsDebuggingEnabled(AppSettings.webDebugEnabled(this))
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
         s.textZoom = AppSettings.textZoom(this)
@@ -703,7 +813,11 @@ class MainActivity : AppCompatActivity() {
             urlLeadingIcon.setImageResource(R.drawable.ic_search)
             adblockCountBadge.visibility = View.GONE
         } else {
-            urlDisplay.text = UrlUtils.extractHost(tab.url) ?: tab.url
+            urlDisplay.text = when (AppSettings.urlContentMode(this)) {
+                "title" -> tab.title.ifBlank { UrlUtils.extractHost(tab.url) ?: tab.url }
+                "url" -> tab.url
+                else -> UrlUtils.extractHost(tab.url) ?: tab.url
+            }
             urlLeadingIcon.setImageResource(if (tab.url.startsWith("https://")) R.drawable.ic_lock else R.drawable.ic_search)
             val bc = AdBlocker.getTabBlockedCount(tab.id)
             if (bc > 0) {
@@ -717,6 +831,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTabCount() {
         tabCountText.text = tabs.size.toString()
+        refreshTabStrip()
+    }
+
+    private fun refreshTabStrip() {
+        if (!AppSettings.tabStripEnabled(this)) {
+            tabStripScroll.visibility = View.GONE
+            return
+        }
+        tabStripScroll.visibility = View.VISIBLE
+        tabStripContainer.removeAllViews()
+        tabs.forEachIndexed { idx, t ->
+            val chip = TextView(this).apply {
+                text = (if (t.isPrivate) "● " else "") + t.title.ifBlank { "Aba" }.take(18)
+                textSize = 11f
+                setPadding(dp(10), dp(4), dp(10), dp(4))
+                setTextColor(getColor(if (idx == currentIndex) R.color.accent else R.color.text_secondary))
+                setBackgroundResource(if (idx == currentIndex) R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(26)
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener { switchToTab(idx) }
+            }
+            tabStripContainer.addView(chip)
+        }
     }
 
     // Paginated 5x2 Menu BottomSheet (65522.jpg / 65523.jpg)
@@ -940,27 +1079,52 @@ class MainActivity : AppCompatActivity() {
     private fun showSiteSettingsDialog(url: String) {
         val host = UrlUtils.normalizeHost(url) ?: return
         val resolved = SiteSettingsStore.resolve(this, host)
+        val onOff = { b: Boolean -> if (b) "Permitir / ON" else "Bloquear / OFF" }
         val items = arrayOf(
-            "Relaxar proteções só nesta aba (${if (resolved.relaxedThisSession) "ATIVO" else "OFF"})",
-            "Bloqueador neste site: ${if (resolved.adBlockEnabled) "ON" else "OFF"}",
-            "JavaScript neste site: ${if (resolved.jsEnabled) "ON" else "OFF"}",
-            "Desktop neste site: ${if (resolved.desktopMode) "ON" else "OFF"}",
-            "Regras cosméticas salvas: ${resolved.cosmeticRules.size}"
+            "[Conteúdo] Tamanho do texto (${AppSettings.textZoom(this)}%)",
+            "[Conteúdo] Agente de usuário",
+            "[Conteúdo] Modo desktop: ${onOff(resolved.desktopMode)}",
+            "[Conteúdo] Imagens: ${onOff(resolved.showImages)}",
+            "[Básico] Bloqueio de anúncios: ${onOff(resolved.adBlockEnabled)}",
+            "[Básico] Relaxar proteções só nesta aba: ${if (resolved.relaxedThisSession) "ATIVO" else "OFF"}",
+            "[Permissões] Microfone: ${onOff(resolved.micAllowed)}",
+            "[Permissões] Câmera: ${onOff(resolved.cameraAllowed)}",
+            "[Permissões] Localização: ${onOff(resolved.locationAllowed)}",
+            "[Permissões] Abrir aplicativo externo: ${onOff(resolved.openAppAllowed)}",
+            "[Permissões] Redirecionamento: ${onOff(resolved.redirectAllowed)}",
+            "[Avançado] JavaScript: ${onOff(resolved.jsEnabled)}",
+            "[Avançado] Cookies de terceiros: ${onOff(resolved.thirdPartyCookies)}",
+            "[Avançado] Pop-ups: ${onOff(resolved.popupsAllowed)}",
+            "[Avançado] Limpar regras cosméticas (${resolved.cosmeticRules.size})"
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle(host)
+            .setTitle("Configurações — $host")
             .setItems(items) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> showTextSizeDialog()
+                    1 -> showUserAgentDialog()
+                    2 -> SiteSettingsStore.update(this, host) { it.copy(desktopMode = !resolved.desktopMode) }
+                    3 -> {
+                        SiteSettingsStore.update(this, host) { it.copy(showImages = !resolved.showImages) }
+                        currentTab()?.webView?.settings?.loadsImagesAutomatically = !resolved.showImages
+                    }
+                    4 -> SiteSettingsStore.update(this, host) { it.copy(adBlockEnabled = !resolved.adBlockEnabled) }
+                    5 -> {
                         SiteSettingsStore.relaxForSession(host)
                         currentTab()?.webView?.reload()
                         Toast.makeText(this, "Proteções relaxadas só nesta sessão", Toast.LENGTH_SHORT).show()
                     }
-                    1 -> SiteSettingsStore.update(this, host) { it.copy(adBlockEnabled = !resolved.adBlockEnabled) }
-                    2 -> SiteSettingsStore.update(this, host) { it.copy(jsEnabled = !resolved.jsEnabled) }
-                    3 -> SiteSettingsStore.update(this, host) { it.copy(desktopMode = !resolved.desktopMode) }
-                    4 -> SiteSettingsStore.update(this, host) { it.copy(cosmeticRules = emptyList()) }
+                    6 -> SiteSettingsStore.update(this, host) { it.copy(micAllowed = !resolved.micAllowed) }
+                    7 -> SiteSettingsStore.update(this, host) { it.copy(cameraAllowed = !resolved.cameraAllowed) }
+                    8 -> SiteSettingsStore.update(this, host) { it.copy(locationAllowed = !resolved.locationAllowed) }
+                    9 -> SiteSettingsStore.update(this, host) { it.copy(openAppAllowed = !resolved.openAppAllowed) }
+                    10 -> SiteSettingsStore.update(this, host) { it.copy(redirectAllowed = !resolved.redirectAllowed) }
+                    11 -> SiteSettingsStore.update(this, host) { it.copy(jsEnabled = !resolved.jsEnabled) }
+                    12 -> SiteSettingsStore.update(this, host) { it.copy(thirdPartyCookies = !resolved.thirdPartyCookies) }
+                    13 -> SiteSettingsStore.update(this, host) { it.copy(popupsAllowed = !resolved.popupsAllowed) }
+                    14 -> SiteSettingsStore.update(this, host) { it.copy(cosmeticRules = emptyList()) }
                 }
+                if (which in listOf(2, 4, 11, 12)) currentTab()?.webView?.reload()
             }
             .show()
     }
@@ -1091,6 +1255,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showBookmarksDialog() {
+        dataHubLauncher.launch(Intent(this, DataHubActivity::class.java).putExtra(DataHubActivity.EXTRA_INITIAL_TAB, DataHubActivity.TAB_BOOKMARKS))
+        return
+        @Suppress("UNREACHABLE_CODE")
+        run {
         val items = Store.bookmarks(this)
         if (items.isEmpty()) {
             Toast.makeText(this, "Nenhum favorito salvo", Toast.LENGTH_SHORT).show()
@@ -1100,9 +1268,14 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.bookmarks)
             .setItems(items.map { it.title }.toTypedArray()) { _, which -> loadInCurrentTab(items[which].url) }
             .show()
+        }
     }
 
     private fun showHistoryDialog() {
+        dataHubLauncher.launch(Intent(this, DataHubActivity::class.java).putExtra(DataHubActivity.EXTRA_INITIAL_TAB, DataHubActivity.TAB_HISTORY))
+        return
+        @Suppress("UNREACHABLE_CODE")
+        run {
         val items = Store.history(this)
         if (items.isEmpty()) {
             Toast.makeText(this, "Histórico vazio", Toast.LENGTH_SHORT).show()
@@ -1113,6 +1286,7 @@ class MainActivity : AppCompatActivity() {
             .setItems(items.map { "${it.title}\n${it.url}" }.toTypedArray()) { _, which -> loadInCurrentTab(items[which].url) }
             .setNeutralButton("Limpar") { _, _ -> Store.clearHistory(this) }
             .show()
+        }
     }
 
     private fun showDownloadsDialog() {
@@ -1163,6 +1337,166 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    // Live 5-Tab Appearance Editor over the real Home Page wallpaper (Via 7.6.1 Aparência)
+    private fun openAppearanceEditor() {
+        appearanceEditorDock.visibility = View.VISIBLE
+        renderAppearanceTabs()
+        renderAppearanceBody()
+    }
+
+    private fun renderAppearanceTabs() {
+        val names = listOf("Logotipo", "Pesquisa", "Fundo", "Atalhos", "Avançado")
+        appearanceTabsRow.removeAllViews()
+        names.forEachIndexed { idx, name ->
+            val tv = TextView(this).apply {
+                text = name
+                textSize = 12f
+                setPadding(dp(12), dp(6), dp(12), dp(6))
+                setTextColor(getColor(if (idx == activeAppearanceTab) R.color.accent else R.color.text_secondary))
+                setBackgroundResource(if (idx == activeAppearanceTab) R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    dp(30)
+                ).apply { marginEnd = dp(6) }
+                setOnClickListener {
+                    activeAppearanceTab = idx
+                    renderAppearanceTabs()
+                    renderAppearanceBody()
+                }
+            }
+            appearanceTabsRow.addView(tv)
+        }
+    }
+
+    private fun addSliderRow(label: String, max: Int, current: Int, onChange: (Int) -> Unit) {
+        val tv = TextView(this).apply {
+            text = "$label: $current"
+            textSize = 12f
+            setTextColor(getColor(R.color.text_primary))
+            setPadding(dp(4), dp(8), dp(4), dp(2))
+        }
+        val sb = SeekBar(this).apply {
+            this.max = max
+            progress = current.coerceIn(0, max)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, p: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        tv.text = "$label: $p"
+                        onChange(p)
+                    }
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+        }
+        appearanceBody.addView(tv)
+        appearanceBody.addView(sb)
+    }
+
+    private fun addChipButtonRow(options: List<Pair<String, () -> Unit>>) {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        options.forEach { (label, action) ->
+            val btn = TextView(this).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                setBackgroundResource(R.drawable.bg_card_tonal)
+                setTextColor(getColor(R.color.text_primary))
+                layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f).apply { marginEnd = dp(6) }
+                setOnClickListener { action() }
+            }
+            row.addView(btn)
+        }
+        appearanceBody.addView(row)
+    }
+
+    private fun renderAppearanceBody() {
+        appearanceBody.removeAllViews()
+        when (activeAppearanceTab) {
+            0 -> { // Logotipo
+                addChipButtonRow(listOf(
+                    "Padrão" to { AppSettings.setLogoMode(this, "default"); refreshWallpaper() },
+                    "Texto" to {
+                        val input = EditText(this).apply { setText(AppSettings.logoCustomText(this@MainActivity)) }
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle("Texto do logotipo")
+                            .setView(input)
+                            .setPositiveButton(R.string.ok) { _, _ ->
+                                AppSettings.setLogoMode(this, "text")
+                                AppSettings.setLogoCustomText(this, input.text.toString().trim())
+                                refreshWallpaper()
+                            }
+                            .show()
+                    },
+                    "Nenhum" to { AppSettings.setLogoMode(this, "none"); refreshWallpaper() }
+                ))
+            }
+            1 -> { // Pesquisa / Barra
+                addSliderRow("Raio do canto (dp)", 28, AppSettings.searchRadiusDp(this)) {
+                    AppSettings.setSearchRadiusDp(this, it); applyToolbarPreferences()
+                }
+                addSliderRow("Opacidade da barra (%)", 100, AppSettings.searchOpacityPct(this)) {
+                    AppSettings.setSearchOpacityPct(this, it); applyToolbarPreferences()
+                }
+                addSliderRow("Largura da borda (dp)", 4, AppSettings.searchBorderWidthDp(this)) {
+                    AppSettings.setSearchBorderWidthDp(this, it); applyToolbarPreferences()
+                }
+                addSliderRow("Opacidade da borda (%)", 100, AppSettings.searchBorderOpacityPct(this)) {
+                    AppSettings.setSearchBorderOpacityPct(this, it); applyToolbarPreferences()
+                }
+            }
+            2 -> { // Fundo
+                addChipButtonRow(listOf(
+                    "Escolher imagem" to { appearanceWallpaperPicker.launch("image/*") },
+                    "Remover" to { WallpaperManager.clear(this); refreshWallpaper() }
+                ))
+                addChipButtonRow(listOf(
+                    "Tema Auto" to { AppSettings.setHomeBgTheme(this, "auto"); refreshWallpaper() },
+                    "Claro" to { AppSettings.setHomeBgTheme(this, "light"); refreshWallpaper() },
+                    "Escuro" to { AppSettings.setHomeBgTheme(this, "dark"); refreshWallpaper() }
+                ))
+                addSliderRow("Opacidade do fundo (%)", 80, AppSettings.homeScrimOpacityPct(this)) {
+                    AppSettings.setHomeScrimOpacityPct(this, it); refreshWallpaper()
+                }
+            }
+            3 -> { // Atalhos
+                addSliderRow("Colunas (4–7)", 3, AppSettings.shortcutColumns(this) - 4) {
+                    AppSettings.setShortcutColumns(this, it + 4); refreshWallpaper()
+                }
+                addSliderRow("Tamanho do ícone (dp)", 28, AppSettings.shortcutSizeDp(this) - 36) {
+                    AppSettings.setShortcutSizeDp(this, it + 36); refreshWallpaper()
+                }
+                addSliderRow("Raio do ícone (%)", 100, AppSettings.shortcutRadiusPct(this)) {
+                    AppSettings.setShortcutRadiusPct(this, it); refreshWallpaper()
+                }
+                addChipButtonRow(listOf(
+                    "Ícone + Texto" to { AppSettings.setShortcutTextOnly(this, false); refreshWallpaper() },
+                    "Só Texto" to { AppSettings.setShortcutTextOnly(this, true); refreshWallpaper() },
+                    "Transparente" to {
+                        AppSettings.setShortcutTransparent(this, !AppSettings.shortcutTransparent(this))
+                        refreshWallpaper()
+                    }
+                ))
+            }
+            else -> { // Avançado
+                addChipButtonRow(listOf(
+                    "Config. barras" to { startActivity(Intent(this, ToolbarSettingsActivity::class.java)) },
+                    "Redefinir visual" to {
+                        AppSettings.resetAppearance(this)
+                        refreshWallpaper()
+                        applyToolbarPreferences()
+                        Toast.makeText(this, "Aparência redefinida", Toast.LENGTH_SHORT).show()
+                        renderAppearanceBody()
+                    }
+                ))
+            }
+        }
+    }
+
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private class AtlasJsBridge(private val activity: MainActivity) {
@@ -1179,6 +1513,10 @@ class MainActivity : AppCompatActivity() {
         private val items: List<ShortcutItem>,
         private val dark: Boolean,
         private val overWallpaper: Boolean,
+        private val sizeDp: Int,
+        private val radiusPct: Int,
+        private val textOnly: Boolean,
+        private val transparentBg: Boolean,
         private val onClick: (ShortcutItem) -> Unit,
         private val onLongClick: (ShortcutItem) -> Unit,
         private val onAdd: () -> Unit
@@ -1193,8 +1531,15 @@ class MainActivity : AppCompatActivity() {
             VH(LayoutInflater.from(parent.context).inflate(R.layout.item_speed_dial, parent, false))
 
         override fun onBindViewHolder(holder: VH, position: Int) {
+            val px = (sizeDp * holder.itemView.resources.displayMetrics.density).toInt()
+            val lp = holder.badge.layoutParams
+            lp.width = px
+            lp.height = px
+            holder.badge.layoutParams = lp
+            holder.badge.visibility = if (textOnly) View.GONE else View.VISIBLE
+
             if (position == items.size) {
-                holder.badge.setImageDrawable(MonogramDrawable("+", "add", dark, overWallpaper))
+                holder.badge.setImageDrawable(MonogramDrawable("+", "add", dark, overWallpaper, radiusPct, transparentBg))
                 holder.label.text = "Adicionar"
                 holder.label.setTextColor(if (overWallpaper || dark) Color.WHITE else Color.parseColor("#111318"))
                 holder.itemView.setOnClickListener { onAdd() }
@@ -1202,7 +1547,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             val item = items[position]
-            holder.badge.setImageDrawable(MonogramDrawable(item.label, item.url, dark, overWallpaper))
+            holder.badge.setImageDrawable(MonogramDrawable(item.label, item.url, dark, overWallpaper, radiusPct, transparentBg))
             holder.label.text = item.label
             holder.label.setTextColor(if (overWallpaper || dark) Color.WHITE else Color.parseColor("#111318"))
             holder.itemView.setOnClickListener { onClick(item) }
