@@ -13,7 +13,7 @@
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/menuPager"
         android:layout_width="match_parent"
-        android:layout_height="168dp" />
+        android:layout_height="180dp" />
 
     <LinearLayout
         android:id="@+id/menuDotsContainer"
@@ -27,7 +27,7 @@
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="44dp"
+        android:layout_height="48dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:weightSum="5">
@@ -35,12 +35,12 @@
         <ImageButton
             android:id="@+id/btnMenuCustomize"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/customize_menu"
             android:padding="10dp"
-            android:scaleType="centerInside"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_edit"
             android:tint="#E8ECF4"
             android:visibility="invisible" />
@@ -53,24 +53,24 @@
         <ImageButton
             android:id="@+id/btnMenuExit"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/exit_app"
             android:padding="10dp"
-            android:scaleType="centerInside"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_power"
             android:tint="#E8ECF4" />
 
         <ImageButton
             android:id="@+id/btnMenuCollapse"
             android:layout_width="0dp"
-            android:layout_height="44dp"
+            android:layout_height="48dp"
             android:layout_weight="1"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/collapse"
             android:padding="10dp"
-            android:scaleType="centerInside"
+            android:scaleType="fitCenter"
             android:src="@drawable/ic_chevron_down"
             android:tint="#E8ECF4" />
 
