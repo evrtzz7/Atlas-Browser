@@ -36,9 +36,11 @@ class SettingsFragment : PreferenceFragmentCompat() {
 
     private fun clearBrowsingData() {
         val ctx = requireContext()
-        CookieManager.getInstance().removeAllCookies(null)
-        CookieManager.getInstance().flush()
-        WebStorage.getInstance().deleteAllData()
+        runCatching {
+            CookieManager.getInstance().removeAllCookies(null)
+            CookieManager.getInstance().flush()
+            WebStorage.getInstance().deleteAllData()
+        }
         AppSettings.requestCacheClear(ctx)
         Store.clearHistory(ctx)
         AdBlocker.resetCounter()

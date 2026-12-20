@@ -1,16 +1,24 @@
-# AndroidX WebKit boundary interfaces
+# WebView / Chromium Support Lib Boundary Interfaces & WebKit internals
 -keep class org.chromium.support_lib_boundary.** { *; }
--keep interface org.chromium.support_lib_boundary.** { *; }
+-keep class androidx.webkit.** { *; }
 -dontwarn org.chromium.support_lib_boundary.**
--dontwarn org.chromium.**
+-dontwarn androidx.webkit.**
 
-# Preference fragments inflated by reflection
--keep public class com.exemplo.atlas.SettingsFragment { public <init>(); }
--keep class * extends androidx.preference.Preference { public <init>(android.content.Context, android.util.AttributeSet); }
+# PreferenceFragmentCompat & Preference inflation constructors (1/2/3/4 args)
+-keep class com.exemplo.atlas.SettingsFragment { *; }
+-keepclassmembers class * extends androidx.preference.Preference {
+    public <init>(android.content.Context);
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
+    public <init>(android.content.Context, android.util.AttributeSet, int, int);
+}
 
-# Data models
--keep class com.exemplo.atlas.SavedItem { *; }
+# Kotlin metadata and reflection safety
+-keep class kotlin.Metadata { *; }
+-dontwarn kotlin.**
 
-# Keep JS interfaces if added later
--keepattributes JavascriptInterface, *Annotation*, Signature, SourceFile, LineNumberTable
--renamesourcefileattribute SourceFile
+# Preserve attributes needed by Android/Material/WebKit/Kotlin
+-keepattributes JavascriptInterface, *Annotation*, Signature, InnerClasses, EnclosingMethod, SourceFile, LineNumberTable
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}

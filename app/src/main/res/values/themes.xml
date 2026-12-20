@@ -38,7 +38,6 @@
     </style>
 
     <style name="Widget.Atlas.BottomSheet" parent="Widget.Material3.BottomSheet.Modal">
-        <item name="android:background">@drawable/bg_bottom_sheet</item>
         <item name="backgroundTint">@color/sheet_bg</item>
         <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Atlas.BottomSheet</item>
     </style>

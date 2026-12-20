@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -208,10 +209,10 @@ class MainActivity : AppCompatActivity() {
             return
         }
         urls.forEachIndexed { i, url ->
-            val t = openTab(url.ifBlank { UrlUtils.HOME_URL }, false)
-            if (i < titles.size && titles[i].isNotBlank()) t.title = titles[i]
+            val t = openTab(url.ifBlank { UrlUtils.HOME_URL }, false, select = false)
+            if (t != null && i < titles.size && titles[i].isNotBlank()) t.title = titles[i]
         }
-        selectTab(tabs[idx.coerceIn(0, tabs.lastIndex)])
+        if (tabs.isNotEmpty()) selectTab(tabs[idx.coerceIn(0, tabs.lastIndex)])
     }
 
     override fun onResume() {
@@ -359,7 +360,7 @@ class MainActivity : AppCompatActivity() {
             toast(R.string.blocked_unsafe_url)
             return
         }
-        val tab = current ?: openTab(target, false)
+        val tab = current ?: openTab(target, false) ?: return
         tab.url = target
         tab.host = UrlUtils.extractHost(target).orEmpty()
         if (UrlUtils.isHomeUrl(target)) {
@@ -374,8 +375,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun openTab(url: String, privateMode: Boolean): BrowserTab {
-        val wv = WebView(this)
+    private fun openTab(url: String, privateMode: Boolean, select: Boolean = true): BrowserTab? {
+        val wv = try {
+            WebView(this)
+        } catch (_: Exception) {
+            toast("WebView indisponivel neste dispositivo")
+            return null
+        }
         val usesIsolated = if (privateMode && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             try {
                 WebViewCompat.setProfile(wv, PRIVATE_PROFILE_NAME)
@@ -414,7 +420,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val req = request ?: return null
-                if (!req.isForMainFrame && AdBlocker.isBlocked(req.url.host, tab.host)) {
+                if (!req.isForMainFrame && AdBlocker.isBlocked(req.url?.host, tab.host)) {
                     return AdBlocker.emptyResponse()
                 }
                 return null
@@ -464,8 +470,8 @@ class MainActivity : AppCompatActivity() {
                 destroyWebView(tab.webView)
                 if (!isFinishing && !isDestroyed) {
                     toast(if (detail?.didCrash() == true) R.string.renderer_crashed else R.string.renderer_killed)
-                    val next = openTab(targetUrl, tab.isPrivate)
-                    if (wasCur) selectTab(next) else updateUi()
+                    val next = openTab(targetUrl, tab.isPrivate, select = wasCur)
+                    if (!wasCur || next == null) updateUi()
                 }
                 return true
             }
@@ -489,12 +495,18 @@ class MainActivity : AppCompatActivity() {
                 params: FileChooserParams?
             ): Boolean {
                 filePathCallback?.onReceiveValue(null)
+                filePathCallback = null
+                val intent = runCatching { params?.createIntent() }.getOrNull()
+                if (intent == null) {
+                    callback?.onReceiveValue(null)
+                    return false
+                }
                 filePathCallback = callback
                 return try {
-                    val intent = params?.createIntent() ?: return false
                     fileChooserLauncher.launch(intent)
                     true
                 } catch (_: Exception) {
+                    filePathCallback?.onReceiveValue(null)
                     filePathCallback = null
                     false
                 }
@@ -508,7 +520,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 customView = view
                 customViewCallback = callback
-                (window.decorView as FrameLayout).addView(
+                (window.decorView as? FrameLayout)?.addView(
                     view,
                     FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 )
@@ -523,7 +535,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         tabs.add(tab)
-        selectTab(tab)
+        if (select) selectTab(tab) else updateUi()
         if (!UrlUtils.isHomeUrl(tab.url)) {
             wv.loadUrl(tab.url)
         }
@@ -658,7 +670,7 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.menuPrivateTab).setOnClickListener {
             dialog.dismiss()
             val priv = openTab(AppSettings.homeUrl(this), true)
-            if (!priv.usesIsolatedProfile) toast(R.string.incognito_note)
+            if (priv != null && !priv.usesIsolatedProfile) toast(R.string.incognito_note)
         }
         view.findViewById<View>(R.id.menuBookmark).setOnClickListener {
             dialog.dismiss()
@@ -692,7 +704,7 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.menuDarkMode).setOnClickListener {
             dialog.dismiss()
-            val curNight = AppCompatDelegate.getDefaultNightMode() == AppCompatDelegate.MODE_NIGHT_YES
+            val curNight = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
             AppCompatDelegate.setDefaultNightMode(
                 if (curNight) AppCompatDelegate.MODE_NIGHT_NO else AppCompatDelegate.MODE_NIGHT_YES
             )
@@ -704,7 +716,8 @@ class MainActivity : AppCompatActivity() {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, u)
             }
-            startActivity(Intent.createChooser(i, getString(R.string.share)))
+            runCatching { startActivity(Intent.createChooser(i, getString(R.string.share))) }
+                .onFailure { toast(R.string.no_app_for_link) }
         }
         view.findViewById<View>(R.id.menuOpenExternal).setOnClickListener {
             dialog.dismiss()
@@ -758,7 +771,7 @@ class MainActivity : AppCompatActivity() {
         view.findViewById<View>(R.id.btnNewPrivateTab).setOnClickListener {
             dialog.dismiss()
             val priv = openTab(AppSettings.homeUrl(this), true)
-            if (!priv.usesIsolatedProfile) toast(R.string.incognito_note)
+            if (priv != null && !priv.usesIsolatedProfile) toast(R.string.incognito_note)
         }
         view.findViewById<View>(R.id.btnCloseCurrentTab).setOnClickListener {
             dialog.dismiss()
@@ -850,7 +863,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun exitFullscreen() {
         val v = customView ?: return
-        (window.decorView as FrameLayout).removeView(v)
+        (window.decorView as? FrameLayout)?.removeView(v)
         customView = null
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null

@@ -24,16 +24,16 @@ object AdBlocker {
     var enabled: Boolean = true
         private set
 
-    private val whitelist: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    @Volatile
+    private var whitelist: Set<String> = emptySet()
     private val blockedCount = AtomicLong(0L)
     private val perPageBlocked = ConcurrentHashMap<String, AtomicInteger>()
 
     fun syncFromPrefs(ctx: Context) {
         enabled = AppSettings.blockAds(ctx)
-        whitelist.clear()
-        AppSettings.adblockWhitelist(ctx).forEach { d ->
-            normalizeHost(d)?.let(whitelist::add)
-        }
+        whitelist = AppSettings.adblockWhitelist(ctx)
+            .mapNotNull { normalizeHost(it) }
+            .toSet()
     }
 
     fun isBlocked(host: String?, pageHost: String? = null): Boolean {

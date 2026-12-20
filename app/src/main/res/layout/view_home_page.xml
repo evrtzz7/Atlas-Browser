@@ -98,15 +98,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut0Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_search"
-                    app:tint="@color/icon_tint" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut0Label"
@@ -134,15 +134,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut1Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_bookmark"
-                    app:tint="@color/icon_tint" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut1Label"
@@ -170,15 +170,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut2Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_bookmark"
-                    app:tint="@color/icon_tint" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut2Label"
@@ -206,15 +206,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut3Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_bookmark"
-                    app:tint="@color/icon_tint" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut3Label"
@@ -242,15 +242,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut4Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_bookmark"
-                    app:tint="@color/icon_tint" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut4Label"
@@ -278,15 +278,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut5Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_bookmark"
-                    app:tint="@color/icon_tint" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut5Label"
@@ -314,15 +314,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut6Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_history"
-                    app:tint="@color/icon_tint" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut6Label"
@@ -350,15 +350,15 @@
                 android:paddingTop="10dp"
                 android:paddingBottom="10dp">
 
-                <ImageView
+                <TextView
                     android:id="@+id/shortcut7Icon"
                     android:layout_width="44dp"
                     android:layout_height="44dp"
                     android:background="@drawable/bg_shortcut_icon"
-                    android:contentDescription="@null"
-                    android:padding="11dp"
-                    android:src="@drawable/ic_add"
-                    app:tint="@color/icon_tint_muted" />
+                    android:gravity="center"
+                    android:textColor="@color/icon_tint"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
 
                 <TextView
                     android:id="@+id/shortcut7Label"
