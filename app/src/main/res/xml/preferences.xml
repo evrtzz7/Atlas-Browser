@@ -33,7 +33,7 @@
             app:useSimpleSummaryProvider="true" />
             <Preference
             android:key="customize_context_menu"
-            android:title="Customize context menu"
+            android:title="Personalizar menu de contexto"
             android:summary="Escolher itens ao segurar links e imagens" />
         <Preference
             android:key="open_gestures_screen"
@@ -114,7 +114,7 @@
             android:defaultValue="true" />
         <SwitchPreferenceCompat
             android:key="disable_predictive_back"
-            android:title="Disable predictive back gesture"
+            android:title="Desativar gesto de voltar preditivo"
             android:summary="Usa comportamento clássico ao voltar"
             android:defaultValue="false" />
         <SwitchPreferenceCompat

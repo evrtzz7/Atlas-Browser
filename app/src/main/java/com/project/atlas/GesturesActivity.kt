@@ -275,7 +275,7 @@ class GesturesActivity : AppCompatActivity() {
 
         val scroll = ScrollView(this).apply { addView(container) }
         MaterialAlertDialogBuilder(this)
-            .setTitle("Video player gestures")
+            .setTitle("Gestos do reprodutor de vídeo")
             .setView(scroll)
             .setPositiveButton("Fechar") { _, _ -> syncSummaries() }
             .setOnDismissListener { syncSummaries() }

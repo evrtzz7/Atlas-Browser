@@ -28,7 +28,7 @@
             android:layout_height="wrap_content"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:text="Customize context menu"
+            android:text="Personalizar menu de contexto"
             android:textColor="@color/text_primary"
             android:textSize="18sp" />
 

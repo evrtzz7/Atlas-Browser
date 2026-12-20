@@ -82,7 +82,7 @@
         <activity
             android:name=".ContextMenuSettingsActivity"
             android:exported="false"
-            android:label="Customize context menu"
+            android:label="Personalizar menu de contexto"
             android:parentActivityName=".SettingsActivity" />
 
         <activity

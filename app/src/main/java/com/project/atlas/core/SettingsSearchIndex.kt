@@ -13,7 +13,7 @@ data class SettingSearchEntry(
 
 object SettingsSearchIndex {
     val ALL = listOf(
-        SettingSearchEntry("context_menu", "Customize context menu", "Geral", "menu contexto segurar link imagem", "open_context_menu"),
+        SettingSearchEntry("context_menu", "Personalizar menu de contexto", "Geral", "menu contexto segurar link imagem", "open_context_menu"),
         SettingSearchEntry("gestures_hub", "Gestos", "Geral", "gestos swipe atalhos botoes video player volume", "open_gestures"),
         SettingSearchEntry("download_location", "Local de download", "Geral", "pasta download sdcard", "cat_general"),
         SettingSearchEntry("external_video_player", "Player de vídeo externo", "Geral", "video player externo compartilhar", "cat_general"),
@@ -37,7 +37,7 @@ object SettingsSearchIndex {
         SettingSearchEntry("filters", "Listas de filtros", "Avançado", "easylist hosts assinatura", "cat_advanced"),
         SettingSearchEntry("scripts", "Scripts (Userscripts)", "Avançado", "javascript extensao quarentena sha256", "cat_advanced"),
         SettingSearchEntry("images", "Mostrar imagens", "Avançado", "economia dados carregar fotos", "cat_advanced"),
-        SettingSearchEntry("about", "Sobre o Atlas Browser 0.9", "Sobre", "versao creditos", "open_about")
+        SettingSearchEntry("about", "Sobre o Atlas Browser", "Sobre", "versao creditos", "open_about")
     )
 
     fun search(query: String): List<SettingSearchEntry> {
