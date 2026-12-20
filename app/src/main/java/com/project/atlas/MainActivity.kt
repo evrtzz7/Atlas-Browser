@@ -74,6 +74,7 @@ import androidx.core.view.doOnLayout
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
@@ -2021,16 +2022,179 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showShortcutOptions(item: ShortcutItem) {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(item.label)
-            .setItems(arrayOf("Abrir", "Remover")) { _, which ->
-                if (which == 0) loadInCurrentTab(item.url)
-                else {
-                    Store.removeShortcut(this, item.url)
-                    refreshSpeedDial()
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val view = layoutInflater.inflate(R.layout.dialog_shortcut_menu, null)
+        dialog.setContentView(view)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setLayout(dp(256), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            setDimAmount(0.42f)
+        }
+
+        view.findViewById<View>(R.id.actionOpenBackground)?.setOnClickListener {
+            dialog.dismiss()
+            createTab(item.url, incognito = false, switchTo = false)
+            Toast.makeText(this, "Aberto em segundo plano", Toast.LENGTH_SHORT).show()
+        }
+        view.findViewById<View>(R.id.actionOpenNewTab)?.setOnClickListener {
+            dialog.dismiss()
+            createTab(item.url, incognito = false, switchTo = true)
+        }
+        view.findViewById<View>(R.id.actionOrganizeShortcuts)?.setOnClickListener {
+            dialog.dismiss()
+            showShortcutManagerDialog()
+        }
+        view.findViewById<View>(R.id.actionEditShortcut)?.setOnClickListener {
+            dialog.dismiss()
+            showEditShortcutDialog(item)
+        }
+        view.findViewById<View>(R.id.actionDeleteShortcut)?.setOnClickListener {
+            dialog.dismiss()
+            Store.removeShortcut(this, item.url)
+            refreshSpeedDial()
+        }
+        view.findViewById<View>(R.id.actionCopyShortcutLink)?.setOnClickListener {
+            dialog.dismiss()
+            BrowserTools.copyUrl(this, item.url)
+        }
+        view.findViewById<View>(R.id.actionShareShortcut)?.setOnClickListener {
+            dialog.dismiss()
+            BrowserTools.shareUrl(this, item.label, item.url)
+        }
+        view.findViewById<View>(R.id.actionCustomizeShortcutMenu)?.setOnClickListener {
+            dialog.dismiss()
+            startActivity(Intent(this, MenuCustomizerActivity::class.java))
+        }
+        dialog.show()
+    }
+
+    private fun showEditShortcutDialog(item: ShortcutItem) {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val view = layoutInflater.inflate(R.layout.dialog_edit_shortcut, null)
+        dialog.setContentView(view)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            val width = (resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(260))
+            setLayout(width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            setDimAmount(0.48f)
+        }
+
+        val nameInput = view.findViewById<EditText>(R.id.editShortcutName)
+        val urlInput = view.findViewById<EditText>(R.id.editShortcutUrl)
+        nameInput.setText(item.label)
+        urlInput.setText(item.url)
+        nameInput.setSelection(nameInput.text?.length ?: 0)
+
+        view.findViewById<View>(R.id.btnEditShortcutDelete)?.setOnClickListener {
+            Store.removeShortcut(this, item.url)
+            refreshSpeedDial()
+            dialog.dismiss()
+        }
+        view.findViewById<View>(R.id.btnEditShortcutCancel)?.setOnClickListener {
+            dialog.dismiss()
+        }
+        view.findViewById<View>(R.id.btnEditShortcutOk)?.setOnClickListener {
+            val newTitle = nameInput.text?.toString()?.trim().orEmpty()
+            val rawUrl = urlInput.text?.toString()?.trim().orEmpty()
+            val normalizedUrl = UrlUtils.normalizeShortcutUrl(rawUrl)
+            if (newTitle.isEmpty() || normalizedUrl == null) {
+                Toast.makeText(this, "Informe um nome e uma URL válida", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            Store.updateShortcut(this, item.url, newTitle, normalizedUrl)
+            refreshSpeedDial()
+            dialog.dismiss()
+        }
+        dialog.show()
+    }
+
+    private fun showShortcutManagerDialog() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val view = layoutInflater.inflate(R.layout.dialog_shortcut_manager, null)
+        dialog.setContentView(view)
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            val width = (resources.displayMetrics.widthPixels - dp(24)).coerceAtLeast(dp(280))
+            setLayout(width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            setDimAmount(0.50f)
+        }
+
+        val items = Store.shortcuts(this).toMutableList()
+        val grid = view.findViewById<RecyclerView>(R.id.shortcutManagerGrid)
+        grid.layoutManager = GridLayoutManager(this, 7)
+
+        val radiusPct = AppSettings.shortcutRadiusPct(this)
+        val transparentBg = AppSettings.shortcutTransparent(this)
+        val dark = true
+        val overWallpaper = true
+
+        lateinit var mgrAdapter: RecyclerView.Adapter<*>
+        mgrAdapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                val itemView = layoutInflater.inflate(R.layout.item_shortcut_manager, parent, false)
+                return object : RecyclerView.ViewHolder(itemView) {}
+            }
+
+            override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                val entry = items[position]
+                val icon = holder.itemView.findViewById<ImageView>(R.id.shortcutMgrIcon)
+                val remove = holder.itemView.findViewById<View>(R.id.shortcutMgrRemove)
+                val label = holder.itemView.findViewById<TextView>(R.id.shortcutMgrLabel)
+
+                icon.setImageDrawable(MonogramDrawable(entry.label, entry.url, dark, overWallpaper, radiusPct, transparentBg))
+                label.text = entry.label
+
+                remove.setOnClickListener {
+                    val idx = holder.bindingAdapterPosition
+                    if (idx in items.indices) {
+                        val removed = items.removeAt(idx)
+                        Store.removeShortcut(this@MainActivity, removed.url)
+                        mgrAdapter.notifyItemRemoved(idx)
+                        refreshSpeedDial()
+                    }
                 }
             }
-            .show()
+
+            override fun getItemCount(): Int = items.size
+        }
+        grid.adapter = mgrAdapter
+
+        val touchHelper = ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(
+            ItemTouchHelper.UP or ItemTouchHelper.DOWN or ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT,
+            0
+        ) {
+            override fun onMove(
+                rv: RecyclerView,
+                vh: RecyclerView.ViewHolder,
+                target: RecyclerView.ViewHolder
+            ): Boolean {
+                val from = vh.bindingAdapterPosition
+                val to = target.bindingAdapterPosition
+                if (from in items.indices && to in items.indices && from != to) {
+                    java.util.Collections.swap(items, from, to)
+                    mgrAdapter.notifyItemMoved(from, to)
+                    return true
+                }
+                return false
+            }
+
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+        })
+        touchHelper.attachToRecyclerView(grid)
+
+        view.findViewById<View>(R.id.btnShortcutManagerDone)?.setOnClickListener {
+            Store.reorderShortcuts(this, items)
+            refreshSpeedDial()
+            dialog.dismiss()
+        }
+        dialog.setOnDismissListener {
+            Store.reorderShortcuts(this, items)
+            refreshSpeedDial()
+        }
+        dialog.show()
     }
 
     // Live 5-Tab Appearance Editor over the real Home Page wallpaper (Via 7.6.1 Aparência)

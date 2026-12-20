@@ -49,6 +49,18 @@ object Store {
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
+    /**
+     * Normaliza uma URL para comparação consistente (deduplicação/atualização/remoção)
+     * entre atalhos e favoritos, sem alterar query strings nem o texto exibido.
+     */
+    private fun normalizedKey(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val normalized = UrlUtils.normalizeShortcutUrl(trimmed) ?: trimmed
+        val noFragment = normalized.substringBefore('#')
+        return noFragment.trimEnd('/').lowercase(Locale.ROOT)
+    }
+
     @Synchronized
     fun invalidateCache() {
         bookmarksCache = null
@@ -151,24 +163,61 @@ object Store {
         prefs(ctx).edit().putString(KEY_CLOSED_TABS, arr.toString()).apply()
     }
 
+    private fun ensureBookmarkLocked(ctx: Context, title: String, url: String, folder: String = "") {
+        val key = normalizedKey(url)
+        if (key.isEmpty()) return
+        val bmList = loadBookmarks(ctx)
+        if (bmList.any { normalizedKey(it.url) == key }) return
+        bmList.add(0, SavedItem(title.ifBlank { url }, url, folder = folder.trim()))
+        writeSavedList(ctx, KEY_BOOKMARKS, bmList)
+    }
+
     // Bookmarks
     @Synchronized
     private fun loadBookmarks(ctx: Context): MutableList<SavedItem> =
         bookmarksCache ?: parseSavedList(prefs(ctx).getString(KEY_BOOKMARKS, "[]")).also { bookmarksCache = it }
 
+    /**
+     * Retorna os favoritos salvos e garante que TODA página presente em [shortcuts]
+     * também apareça automaticamente na lista retornada, sem duplicar URLs
+     * (comparação normalizada) e sem pré-popular sites falsos quando a Home estiver vazia.
+     */
     @Synchronized
     fun bookmarks(ctx: Context, folder: String? = null): List<SavedItem> {
-        val all = loadBookmarks(ctx)
-        return if (folder == null) all.toList() else all.filter { it.folder.equals(folder.trim(), ignoreCase = true) }
+        val saved = loadBookmarks(ctx)
+        val shortcuts = loadShortcuts(ctx)
+
+        val merged = mutableListOf<SavedItem>()
+        val seenKeys = HashSet<String>()
+
+        for (item in saved) {
+            val key = normalizedKey(item.url)
+            if (key.isEmpty() || seenKeys.add(key)) {
+                merged.add(item)
+            }
+        }
+        for (sc in shortcuts) {
+            val key = normalizedKey(sc.url)
+            if (key.isNotEmpty() && seenKeys.add(key)) {
+                merged.add(SavedItem(title = sc.label, url = sc.url, time = 0L, folder = ""))
+            }
+        }
+
+        return if (folder == null) merged else merged.filter { it.folder.equals(folder.trim(), ignoreCase = true) }
     }
 
     @Synchronized
-    fun isBookmarked(ctx: Context, url: String): Boolean = loadBookmarks(ctx).any { it.url == url }
+    fun isBookmarked(ctx: Context, url: String): Boolean {
+        val key = normalizedKey(url)
+        if (key.isEmpty()) return false
+        return loadBookmarks(ctx).any { normalizedKey(it.url) == key }
+    }
 
     @Synchronized
     fun toggleBookmark(ctx: Context, title: String, url: String, folder: String = ""): Boolean {
         val list = loadBookmarks(ctx)
-        val idx = list.indexOfFirst { it.url == url }
+        val key = normalizedKey(url)
+        val idx = list.indexOfFirst { key.isNotEmpty() && normalizedKey(it.url) == key || it.url == url }
         val added = if (idx >= 0) {
             list.removeAt(idx)
             false
@@ -183,9 +232,25 @@ object Store {
     @Synchronized
     fun removeBookmark(ctx: Context, url: String): Boolean {
         val list = loadBookmarks(ctx)
-        val removed = list.removeAll { it.url == url }
+        val key = normalizedKey(url)
+        val removed = list.removeAll { (key.isNotEmpty() && normalizedKey(it.url) == key) || it.url == url }
         if (removed) writeSavedList(ctx, KEY_BOOKMARKS, list)
         return removed
+    }
+
+    /**
+     * Remove o favorito correspondente e, opcionalmente, também remove o atalho da Home
+     * em uma única operação sincronizada.
+     */
+    @Synchronized
+    fun removeBookmarkAndOptionalShortcut(
+        ctx: Context,
+        url: String,
+        alsoRemoveShortcut: Boolean = false
+    ): Boolean {
+        val removedBookmark = removeBookmark(ctx, url)
+        val removedShortcut = if (alsoRemoveShortcut) removeShortcut(ctx, url) else false
+        return removedBookmark || removedShortcut
     }
 
     // Editable Start Page Shortcuts
@@ -205,31 +270,123 @@ object Store {
     @Synchronized
     fun shortcuts(ctx: Context): List<ShortcutItem> = loadShortcuts(ctx).toList()
 
+    /**
+     * Adiciona um atalho à tela inicial (ou atualiza se a URL normalizada já existir)
+     * e garante que a página também exista em [bookmarks] sem duplicar por URL normalizada.
+     */
+    @Synchronized
+    fun addShortcut(ctx: Context, item: ShortcutItem): Boolean {
+        val cleanUrl = UrlUtils.normalizeShortcutUrl(item.url) ?: return false
+        val cleanLabel = item.label.trim().ifBlank { UrlUtils.extractHost(cleanUrl) ?: cleanUrl }
+        val cleanIcon = item.iconText.trim().ifBlank { cleanLabel.take(2).uppercase(Locale.ROOT) }
+        val newKey = normalizedKey(cleanUrl)
+
+        val list = loadShortcuts(ctx)
+        val existingIdx = list.indexOfFirst { normalizedKey(it.url) == newKey }
+        if (existingIdx >= 0) {
+            list[existingIdx] = ShortcutItem(cleanLabel, cleanUrl, cleanIcon)
+            writeShortcuts(ctx, list)
+            ensureBookmarkLocked(ctx, cleanLabel, cleanUrl)
+            return true
+        }
+
+        if (list.size >= MAX_SHORTCUTS) return false
+        list.add(ShortcutItem(cleanLabel, cleanUrl, cleanIcon))
+        writeShortcuts(ctx, list)
+        ensureBookmarkLocked(ctx, cleanLabel, cleanUrl)
+        return true
+    }
+
+    /**
+     * Atualiza título e URL do atalho mantendo sua posição na Home e também atualiza
+     * o favorito correspondente em `bookmarks` se a URL bater (comparação normalizada).
+     */
+    @Synchronized
+    fun updateShortcut(ctx: Context, oldUrl: String, newTitle: String, newUrl: String): Boolean {
+        val oldKey = normalizedKey(oldUrl)
+        if (oldKey.isEmpty()) return false
+        val cleanUrl = UrlUtils.normalizeShortcutUrl(newUrl) ?: return false
+        val cleanLabel = newTitle.trim().ifBlank { UrlUtils.extractHost(cleanUrl) ?: cleanUrl }
+        val icon = cleanLabel.take(2).uppercase(Locale.ROOT)
+        val newKey = normalizedKey(cleanUrl)
+
+        val list = loadShortcuts(ctx)
+        val idx = list.indexOfFirst { normalizedKey(it.url) == oldKey }
+        if (idx < 0) return false
+
+        list[idx] = ShortcutItem(cleanLabel, cleanUrl, icon)
+        // Evita duplicata caso a nova URL já existisse em outra posição.
+        if (newKey != oldKey) {
+            for (i in list.indices.reversed()) {
+                if (i != idx && normalizedKey(list[i].url) == newKey) {
+                    list.removeAt(i)
+                }
+            }
+        }
+        writeShortcuts(ctx, list)
+
+        // Sincroniza título e URL do favorito correspondente se a URL antiga bater.
+        val bmList = loadBookmarks(ctx)
+        var bmChanged = false
+        for (i in bmList.indices) {
+            if (normalizedKey(bmList[i].url) == oldKey) {
+                val existing = bmList[i]
+                bmList[i] = existing.copy(title = cleanLabel, url = cleanUrl)
+                bmChanged = true
+            }
+        }
+        if (bmChanged) {
+            // Remove eventuais duplicatas de bookmark geradas pela troca de URL.
+            val seen = HashSet<String>()
+            bmList.removeAll { item ->
+                val k = normalizedKey(item.url)
+                k.isNotEmpty() && !seen.add(k)
+            }
+            writeSavedList(ctx, KEY_BOOKMARKS, bmList)
+        }
+        return true
+    }
+
+    /**
+     * Salva a nova ordem dos atalhos da tela inicial (deduplicando por URL normalizada
+     * e respeitando o limite máximo [MAX_SHORTCUTS]).
+     */
+    @Synchronized
+    fun reorderShortcuts(ctx: Context, ordered: List<ShortcutItem>) {
+        val sanitized = mutableListOf<ShortcutItem>()
+        val seen = HashSet<String>()
+        for (item in ordered) {
+            val cleanUrl = UrlUtils.normalizeShortcutUrl(item.url) ?: continue
+            val key = normalizedKey(cleanUrl)
+            if (key.isEmpty() || !seen.add(key)) continue
+            val cleanLabel = item.label.trim().ifBlank { UrlUtils.extractHost(cleanUrl) ?: cleanUrl }
+            val cleanIcon = item.iconText.trim().ifBlank { cleanLabel.take(2).uppercase(Locale.ROOT) }
+            sanitized.add(ShortcutItem(cleanLabel, cleanUrl, cleanIcon))
+            if (sanitized.size >= MAX_SHORTCUTS) break
+        }
+        shortcutsCache = sanitized
+        writeShortcuts(ctx, sanitized)
+    }
+
     @Synchronized
     fun addOrUpdateShortcut(ctx: Context, label: String, url: String, oldUrl: String? = null): Boolean {
         val cleanUrl = UrlUtils.normalizeShortcutUrl(url) ?: return false
         val cleanLabel = label.trim().ifBlank { UrlUtils.extractHost(cleanUrl) ?: cleanUrl }
         val icon = cleanLabel.take(2).uppercase(Locale.ROOT)
-        val list = loadShortcuts(ctx)
         if (!oldUrl.isNullOrBlank()) {
-            val idx = list.indexOfFirst { it.url.equals(oldUrl, ignoreCase = true) }
-            if (idx >= 0) {
-                list[idx] = ShortcutItem(cleanLabel, cleanUrl, icon)
-                writeShortcuts(ctx, list)
+            if (updateShortcut(ctx, oldUrl, cleanLabel, cleanUrl)) {
                 return true
             }
         }
-        if (list.size >= MAX_SHORTCUTS) return false
-        list.removeAll { it.url.equals(cleanUrl, ignoreCase = true) }
-        list.add(ShortcutItem(cleanLabel, cleanUrl, icon))
-        writeShortcuts(ctx, list)
-        return true
+        return addShortcut(ctx, ShortcutItem(cleanLabel, cleanUrl, icon))
     }
 
     @Synchronized
     fun removeShortcut(ctx: Context, url: String): Boolean {
+        val key = normalizedKey(url)
+        if (key.isEmpty()) return false
         val list = loadShortcuts(ctx)
-        val removed = list.removeAll { it.url.equals(url, ignoreCase = true) }
+        val removed = list.removeAll { normalizedKey(it.url) == key }
         if (removed) writeShortcuts(ctx, list)
         return removed
     }

@@ -1,52 +1,31 @@
-# Atlas Browser
+# Atlas
 
-Navegador Android leve, direto e altamente personalizável, pensado para quem quer uma navegação rápida, limpa e com tudo ao alcance do polegar.
+Navegador para Android, escrito do zero em Kotlin com o WebView padrão do sistema.
 
-## Principais recursos
+## Recursos
 
-### Navegação limpa e prática
-- Página inicial livre de distrações, com visual em tela cheia e atalhos organizados do seu jeito
-- Barra de endereços rápida com sugestões de favoritos e histórico
-- Barra inferior personalizável (posição inferior ou superior, estilo flutuante ou ancorado, ocultação automática ao rolar ou tocar)
-- Barra de abas opcional e painel de abas flutuante com opções rápidas ao segurar cada aba (duplicar, copiar link, fechar outras ou fechar todas)
-- Modo anônimo para navegar sem salvar histórico
-- Gestos em qualquer ponto da tela para voltar e avançar páginas, além de arrastar para baixo na página inicial ou no topo do site para pesquisar
+- Abas normais e abas privadas
+- Barra de endereço: digite um endereço ou faça uma busca (DuckDuckGo, Google ou Bing)
+- Favoritos e histórico
+- Bloqueio de anúncios e rastreadores (lista de domínios, pode ser desligado)
+- Modo desktop e JavaScript ligável/desligável
+- Downloads pelo gerenciador de downloads do Android
+- Upload de arquivos e vídeo em tela cheia
+- Compartilhar a página e abrir no navegador externo
+- Apagar dados de navegação nas configurações
 
-### Personalização completa
-- Editor visual da página inicial em tempo real, com abas para ajustar logotipo, barra de pesquisa, fundo, atalhos e opções avançadas
-- Menu principal 5×2 flutuante e totalmente personalizável: escolha quais funções aparecem e organize na ordem que preferir
-- Menu de toque longo personalizável para links e imagens
-- Modo noturno em sites e ajuste de cor automático das barras conforme o site aberto
-- Ajuste de tamanho do texto, rotação da tela e modo desktop
+## Limitações conhecidas
 
-### Gerenciador de downloads integrado
-- Acompanhamento de progresso em tempo real com tamanho baixado e porcentagem
-- Filtros por tipo de arquivo (tudo, documentos, arquivos compactados, APK, imagens, vídeo, áudio e outros)
-- Busca rápida, agrupamento por data e seleção múltipla para excluir itens (com opção de remover ou manter o arquivo no aparelho)
-- Ações diretas em cada item: abrir, renomear, baixar novamente, copiar link e compartilhar
+- As abas não são restauradas se o Android encerrar o app.
+- Abas privadas não gravam histórico. Ao fechar a última aba privada, o app apaga
+  cookies e o armazenamento dos sites, inclusive os das abas normais.
+- A lista de bloqueio é curta. Ela não substitui um bloqueador completo.
+- Downloads: no Android 10 ou superior vão para a pasta Downloads. Em versões anteriores
+  ficam na pasta do próprio app.
 
-### Privacidade e controle
-- Bloqueador de anúncios integrado com contador de bloqueios e estimativa de dados economizados
-- Gerenciamento de listas de filtros
-- Controle de cookies de terceiros, JavaScript, HTTPS preferencial e opção de não rastrear
-- Limpeza seletiva de dados agora ou automaticamente ao sair do navegador
-- Configurações individuais por site
+## Gerar o APK pelo GitHub
 
-### Ferramentas úteis
-- Central unificada de favoritos, histórico e páginas salvas, com busca e edição em lote
-- Leitor de código QR integrado com lanterna e seleção de imagem da galeria
-- Detector de recursos de mídia para identificar e baixar vídeos ou áudios reproduzidos na página
-- Modo leitor e leitura em voz alta
-- Localizar texto na página, tradução rápida, impressão ou salvar em PDF e compartilhamento de links
-- Exportação e importação de backup das suas configurações
+1. Vá em **Actions**, escolha **Build APK** e clique em **Run workflow** (ou faça um push).
+2. Ao terminar, baixe o artifact **Atlas-apk**. Dentro dele está `app-debug.apk`.
 
-## Como instalar
-1. Acesse a aba **Releases** do repositório.
-2. Baixe o arquivo APK mais recente.
-3. Abra o arquivo no aparelho e permita a instalação de fontes desconhecidas, se solicitado.
-4. Pronto para usar.
-
-## Sobre o projeto
-O Atlas Browser recebe melhorias constantes de estabilidade, usabilidade e visual.
-
-Sugestões e relatos de problemas podem ser abertos na aba **Issues**.
+Requisitos do projeto: Android 8.0 (API 26) ou superior, JDK 17, Gradle 8.7, AGP 8.5.2, Kotlin 1.9.24.

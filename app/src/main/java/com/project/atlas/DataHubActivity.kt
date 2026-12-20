@@ -153,6 +153,11 @@ class DataHubActivity : AppCompatActivity() {
         renderList()
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::hubList.isInitialized) renderList()
+    }
+
     private fun renderList() {
         val raw = when (activeTab) {
             TAB_BOOKMARKS -> Store.bookmarks(this).map {
@@ -204,7 +209,7 @@ class DataHubActivity : AppCompatActivity() {
 
     private fun deleteSingle(entry: HubEntry) {
         when (activeTab) {
-            TAB_BOOKMARKS -> Store.removeBookmark(this, entry.id)
+            TAB_BOOKMARKS -> Store.removeBookmarkAndOptionalShortcut(this, entry.id, alsoRemoveShortcut = true)
             TAB_HISTORY -> Store.removeHistoryItem(this, entry.id)
             else -> runCatching { File(entry.id).delete() }
         }
@@ -217,7 +222,7 @@ class DataHubActivity : AppCompatActivity() {
         if (toDelete.isEmpty()) return
         toDelete.forEach { entry ->
             when (activeTab) {
-                TAB_BOOKMARKS -> Store.removeBookmark(this, entry.id)
+                TAB_BOOKMARKS -> Store.removeBookmarkAndOptionalShortcut(this, entry.id, alsoRemoveShortcut = true)
                 TAB_HISTORY -> Store.removeHistoryItem(this, entry.id)
                 else -> runCatching { File(entry.id).delete() }
             }
