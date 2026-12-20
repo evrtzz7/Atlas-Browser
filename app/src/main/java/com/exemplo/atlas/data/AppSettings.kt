@@ -97,13 +97,13 @@ object AppSettings {
     fun searchRadiusDp(ctx: Context): Int = prefs(ctx).getInt("home_search_radius", 24).coerceIn(0, 28)
     fun setSearchRadiusDp(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_radius", v.coerceIn(0, 28)).apply() }
 
-    fun searchOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_search_opacity", 88).coerceIn(0, 100)
+    fun searchOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_search_opacity", 44).coerceIn(0, 100)
     fun setSearchOpacityPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_opacity", v.coerceIn(0, 100)).apply() }
 
-    fun searchBorderWidthDp(ctx: Context): Int = prefs(ctx).getInt("home_search_border_w", 1).coerceIn(0, 4)
+    fun searchBorderWidthDp(ctx: Context): Int = prefs(ctx).getInt("home_search_border_w", 0).coerceIn(0, 4)
     fun setSearchBorderWidthDp(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_border_w", v.coerceIn(0, 4)).apply() }
 
-    fun searchBorderOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_search_border_op", 28).coerceIn(0, 100)
+    fun searchBorderOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_search_border_op", 0).coerceIn(0, 100)
     fun setSearchBorderOpacityPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_search_border_op", v.coerceIn(0, 100)).apply() }
 
     fun homeBgTheme(ctx: Context): String = prefs(ctx).getString("home_bg_theme", "auto") ?: "auto"

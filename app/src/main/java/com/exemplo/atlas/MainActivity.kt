@@ -21,6 +21,7 @@ import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -114,6 +115,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var urlLeadingIcon: ImageView
     private lateinit var urlDisplay: TextView
     private lateinit var adblockCountBadge: TextView
+    private lateinit var btnQrScan: ImageButton
     private lateinit var btnStopReload: ImageButton
     private lateinit var btnDetectorPill: TextView
     private lateinit var btnExitFullscreen: TextView
@@ -257,6 +259,8 @@ class MainActivity : AppCompatActivity() {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     unifiedBar.getGlobalVisibleRect(barRect)
+                    barRect.top -= dp(12)
+                    barRect.bottom += dp(8)
                     if (barRect.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
                         barSwipeTracking = true
                         barSwipeConsumed = false
@@ -271,23 +275,25 @@ class MainActivity : AppCompatActivity() {
                     if (barSwipeTracking && !barSwipeConsumed) {
                         val dx = ev.rawX - barSwipeStartX
                         val dy = ev.rawY - barSwipeStartY
-                        val horizThresh = dp(42).toFloat()
-                        val vertThresh = dp(38).toFloat()
-                        if (abs(dx) > horizThresh && abs(dx) > abs(dy) * 1.25f) {
+                        val horizThresh = dp(28).toFloat()
+                        val vertThresh = dp(28).toFloat()
+                        if (abs(dx) > horizThresh && abs(dx) > abs(dy) * 1.15f) {
                             barSwipeConsumed = true
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
+                            unifiedBar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             if (tabs.size > 1) {
                                 val next = if (dx < 0) (currentIndex + 1) % tabs.size else (currentIndex - 1 + tabs.size) % tabs.size
                                 switchToTab(next)
                             }
                             return true
-                        } else if (dy < -vertThresh && abs(dy) > abs(dx) * 1.25f) {
+                        } else if (dy < -vertThresh && abs(dy) > abs(dx) * 1.15f) {
                             barSwipeConsumed = true
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
+                            unifiedBar.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                             openOmnibox()
                             return true
                         }
@@ -330,6 +336,7 @@ class MainActivity : AppCompatActivity() {
         urlLeadingIcon = findViewById(R.id.urlLeadingIcon)
         urlDisplay = findViewById(R.id.urlDisplay)
         adblockCountBadge = findViewById(R.id.adblockCountBadge)
+        btnQrScan = findViewById(R.id.btnQrScan)
         btnStopReload = findViewById(R.id.btnStopReload)
         btnDetectorPill = findViewById(R.id.btnDetectorPill)
         btnExitFullscreen = findViewById(R.id.btnExitFullscreen)
@@ -481,6 +488,15 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun setupBarAndGestures() {
         urlPill.setOnClickListener { openOmnibox() }
+        btnQrScan.setOnClickListener {
+            val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+            if (clip.isNotEmpty() && (clip.startsWith("http://") || clip.startsWith("https://"))) {
+                loadInCurrentTab(clip)
+            } else {
+                openOmnibox()
+            }
+        }
         btnTabs.setOnClickListener { showTabsSheet() }
         btnTabs.setOnLongClickListener {
             loadInCurrentTab(UrlUtils.HOME_URL)
@@ -507,16 +523,29 @@ class MainActivity : AppCompatActivity() {
         val borderAlpha = ((AppSettings.searchBorderOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
         val strokeW = dp(AppSettings.searchBorderWidthDp(this))
         val cornerR = if (isFloating) dp(AppSettings.searchRadiusDp(this)).toFloat() else 0f
-        val barDrawable = GradientDrawable().apply {
+        val pillDrawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = cornerR
+            cornerRadius = if (isFloating) dp(AppSettings.searchRadiusDp(this@MainActivity)).toFloat() else dp(12).toFloat()
             setColor(Color.argb(alpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg)))
             if (strokeW > 0 && borderAlpha > 0) {
                 val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
                 setStroke(strokeW, Color.argb(borderAlpha, if (isDark) 255 else 0, if (isDark) 255 else 0, if (isDark) 255 else 0))
             }
         }
-        unifiedBar.background = barDrawable
+        if (isFloating) {
+            unifiedBar.background = null
+            unifiedBar.elevation = 0f
+            urlPill.background = pillDrawable
+        } else {
+            val dockDrawable = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 0f
+                setColor(Color.argb(alpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg)))
+            }
+            unifiedBar.background = dockDrawable
+            unifiedBar.elevation = dp(4).toFloat()
+            urlPill.background = pillDrawable
+        }
         unifiedBar.layoutParams = lp
         tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this)) View.VISIBLE else View.GONE
         refreshTabStrip()
@@ -754,10 +783,10 @@ class MainActivity : AppCompatActivity() {
                             runCatching {
                                 val parsed = Color.parseColor(hex)
                                 val tinted = Color.argb(220, Color.red(parsed), Color.green(parsed), Color.blue(parsed))
-                                unifiedBar.background?.setTint(tinted)
+                                urlPill.background?.setTint(tinted)
                             }
                         } else {
-                            unifiedBar.background?.setTintList(null)
+                            urlPill.background?.setTintList(null)
                         }
                     }
                 }
@@ -846,7 +875,7 @@ class MainActivity : AppCompatActivity() {
         if (tab.url == UrlUtils.HOME_URL) {
             homeView.visibility = View.VISIBLE
             webContainer.visibility = View.GONE
-            unifiedBar.background?.setTintList(null)
+            urlPill.background?.setTintList(null)
         } else {
             homeView.visibility = View.GONE
             webContainer.visibility = View.VISIBLE
@@ -866,7 +895,7 @@ class MainActivity : AppCompatActivity() {
         if (url == UrlUtils.HOME_URL) {
             homeView.visibility = View.VISIBLE
             webContainer.visibility = View.GONE
-            unifiedBar.background?.setTintList(null)
+            urlPill.background?.setTintList(null)
         } else {
             homeView.visibility = View.GONE
             webContainer.visibility = View.VISIBLE
@@ -888,6 +917,7 @@ class MainActivity : AppCompatActivity() {
             urlLeadingIcon.setImageResource(R.drawable.ic_search)
             adblockCountBadge.visibility = View.GONE
             btnStopReload.visibility = View.GONE
+            btnQrScan.visibility = View.VISIBLE
         } else {
             urlDisplay.text = when (AppSettings.urlContentMode(this)) {
                 "title" -> tab.title.ifBlank { UrlUtils.extractHost(tab.url) ?: tab.url }
@@ -896,6 +926,7 @@ class MainActivity : AppCompatActivity() {
             }
             urlLeadingIcon.setImageResource(if (tab.url.startsWith("https://")) R.drawable.ic_shield else R.drawable.ic_search)
             btnStopReload.visibility = View.VISIBLE
+            btnQrScan.visibility = View.GONE
             btnStopReload.setImageResource(if (tab.isLoading) R.drawable.ic_close else R.drawable.ic_refresh)
             val bc = AdBlocker.getTabBlockedCount(tab.id)
             if (bc > 0) {

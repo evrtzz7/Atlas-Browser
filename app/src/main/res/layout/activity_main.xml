@@ -359,39 +359,40 @@
         android:textSize="11sp"
         android:visibility="gone" />
 
-    <!-- Single Unified Translucent Floating/Docked Bar -->
+    <!-- Via-style Floating Pill + Separated Right Icons -->
     <LinearLayout
         android:id="@+id/unifiedBar"
         android:layout_width="match_parent"
         android:layout_height="56dp"
         android:layout_gravity="bottom"
         android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
+        android:layout_marginEnd="10dp"
         android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_floating_bar"
-        android:elevation="10dp"
+        android:background="@android:color/transparent"
+        android:elevation="0dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="6dp"
-        android:paddingEnd="4dp">
+        android:paddingStart="0dp"
+        android:paddingEnd="0dp">
 
         <LinearLayout
             android:id="@+id/urlPill"
             android:layout_width="0dp"
             android:layout_height="44dp"
+            android:layout_marginEnd="14dp"
             android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="@drawable/bg_floating_bar"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="10dp"
-            android:paddingEnd="8dp">
+            android:paddingStart="14dp"
+            android:paddingEnd="10dp">
 
             <ImageView
                 android:id="@+id/urlLeadingIcon"
-                android:layout_width="18dp"
-                android:layout_height="18dp"
+                android:layout_width="19dp"
+                android:layout_height="19dp"
                 android:contentDescription="@null"
                 android:src="@drawable/ic_search" />
 
@@ -399,18 +400,19 @@
                 android:id="@+id/urlDisplay"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="10dp"
                 android:layout_weight="1"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/home_page"
                 android:textColor="@color/text_primary"
-                android:textSize="14sp" />
+                android:textSize="15sp" />
 
             <TextView
                 android:id="@+id/adblockCountBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="20dp"
+                android:layout_marginEnd="4dp"
                 android:background="@drawable/bg_adblock_pill"
                 android:gravity="center"
                 android:paddingStart="6dp"
@@ -418,8 +420,16 @@
                 android:text="0"
                 android:textColor="@color/accent"
                 android:textSize="10sp"
-                android:textStyle="bold"
                 android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/btnQrScan"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Colar ou pesquisar"
+                android:src="@drawable/ic_scan_frame"
+                android:visibility="visible" />
 
             <ImageButton
                 android:id="@+id/btnStopReload"
@@ -434,7 +444,7 @@
 
         <ImageButton
             android:id="@+id/btnHomeBar"
-            android:layout_width="42dp"
+            android:layout_width="44dp"
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/home_page"
@@ -442,9 +452,9 @@
 
         <FrameLayout
             android:id="@+id/btnTabs"
-            android:layout_width="42dp"
-            android:layout_height="48dp"
-            android:layout_marginStart="2dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:clickable="true"
             android:contentDescription="@string/tabs"
@@ -452,21 +462,21 @@
 
             <TextView
                 android:id="@+id/tabCountText"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
+                android:layout_width="21dp"
+                android:layout_height="21dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bg_tab_box"
                 android:gravity="center"
                 android:text="1"
                 android:textColor="@color/text_primary"
-                android:textSize="11sp"
-                android:textStyle="bold" />
+                android:textSize="11sp" />
         </FrameLayout>
 
         <ImageButton
             android:id="@+id/btnMenu"
-            android:layout_width="42dp"
-            android:layout_height="48dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
+            android:layout_marginStart="4dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Menu"
             android:src="@drawable/ic_menu_asym" />
