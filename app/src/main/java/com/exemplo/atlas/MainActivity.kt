@@ -73,6 +73,10 @@ import com.exemplo.atlas.core.TtsReaderController
 import com.exemplo.atlas.core.UrlUtils
 import com.exemplo.atlas.core.UserAgentPreset
 import com.exemplo.atlas.data.AppSettings
+import android.app.DownloadManager
+import android.os.Environment
+import android.webkit.URLUtil
+import com.exemplo.atlas.data.DownloadRecord
 import com.exemplo.atlas.data.DownloadStore
 import com.exemplo.atlas.data.ShortcutItem
 import com.exemplo.atlas.data.SiteSettingsStore
@@ -139,7 +143,7 @@ class MainActivity : AppCompatActivity() {
         val pendingMask = DataCleaner.consumePendingWipe(this)
         if (pendingMask != 0) DataCleaner.applyNow(this, pendingMask, null)
 
-        AdBlocker.init(this)
+        AdBlocker.syncFromPrefs(this)
         applyOrientation()
 
         setContentView(R.layout.activity_main)
@@ -383,7 +387,7 @@ class MainActivity : AppCompatActivity() {
                 val raw = omniboxInput.text?.toString().orEmpty()
                 closeOmnibox()
                 if (raw.isNotBlank()) {
-                    val target = UrlUtils.resolveInput(raw, AppSettings.searchEngine(this), AppSettings.customSearchUrl(this))
+                    val target = UrlUtils.toUrl(raw, AppSettings.searchEngine(this), AppSettings.customSearchUrl(this)) ?: UrlUtils.HOME_URL
                     loadInCurrentTab(target)
                 }
                 true
@@ -452,13 +456,12 @@ class MainActivity : AppCompatActivity() {
     private fun currentTab(): BrowserTab? = tabs.getOrNull(currentIndex)
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(tab: BrowserTab): WebView {
-        val wv = WebView(this)
+    private fun configureWebView(tab: BrowserTab, wv: WebView) {
         wv.addJavascriptInterface(AtlasJsBridge(this), "AtlasBridge")
         val s = wv.settings
         s.javaScriptEnabled = AppSettings.jsEnabled(this)
-        s.domStorageEnabled = !tab.incognito
-        s.databaseEnabled = !tab.incognito
+        s.domStorageEnabled = !tab.isPrivate
+        s.databaseEnabled = !tab.isPrivate
         s.builtInZoomControls = true
         s.displayZoomControls = false
         s.useWideViewPort = true
@@ -477,7 +480,7 @@ class MainActivity : AppCompatActivity() {
             runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
         }
 
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, AppSettings.thirdPartyCookies(this) && !tab.incognito)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, AppSettings.thirdPartyCookies(this) && !tab.isPrivate)
 
         wv.setFindListener { active, total, _ ->
             findCount.text = if (total == 0) "0/0" else "${active + 1}/$total"
@@ -491,8 +494,19 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            DownloadStore.enqueueSystemDownload(this, url, userAgent, contentDisposition, mimeType)
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, size ->
+            runCatching {
+                val fname = URLUtil.guessFileName(url, contentDisposition, mimeType)
+                val req = DownloadManager.Request(Uri.parse(url))
+                    .setMimeType(mimeType)
+                    .addRequestHeader("User-Agent", userAgent)
+                    .setTitle(fname)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname)
+                val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val id = dm.enqueue(req)
+                DownloadStore.record(this, DownloadRecord(id, fname, url, mimeType ?: "application/octet-stream", size))
+            }
             Toast.makeText(this, "Download iniciado", Toast.LENGTH_SHORT).show()
         }
 
@@ -500,13 +514,12 @@ class MainActivity : AppCompatActivity() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
                 val reqUrl = request?.url?.toString() ?: return null
                 val mainUrl = tab.url
+                val reqHost = UrlUtils.extractHost(reqUrl)
+                val pageHost = UrlUtils.extractHost(mainUrl)
                 val resolved = SiteSettingsStore.resolve(this@MainActivity, mainUrl)
-                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(reqUrl, mainUrl)
+                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost, request.isForMainFrame, tab.id)
                 NetworkLogStore.record(reqUrl, blocked)
-                if (blocked) {
-                    tab.blockedCount++
-                    return AdBlocker.emptyResponse()
-                }
+                if (blocked) return AdBlocker.emptyResponse()
                 return null
             }
 
@@ -536,7 +549,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 val target = url.orEmpty()
                 tab.url = target
-                tab.blockedCount = 0
+                AdBlocker.resetTabCounter(tab.id)
                 if (tab == currentTab()) updateChrome()
                 if (AppSettings.webrtcBlock(this@MainActivity)) {
                     view?.evaluateJavascript(PrivacyScripts.WEBRTC_BLOCK_JS, null)
@@ -547,7 +560,7 @@ class MainActivity : AppCompatActivity() {
                 val target = url.orEmpty()
                 tab.url = target
                 tab.title = view?.title?.ifBlank { target } ?: target
-                if (!tab.incognito && target.startsWith("http")) {
+                if (!tab.isPrivate && target.startsWith("http")) {
                     Store.addHistory(this@MainActivity, tab.title, target)
                 }
                 val resolved = SiteSettingsStore.resolve(this@MainActivity, target)
@@ -626,20 +639,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        return wv
     }
 
     private fun createTab(url: String, incognito: Boolean, switchTo: Boolean) {
-        val placeholder = WebView(this)
-        val tab = BrowserTab(
-            id = System.nanoTime().toString(),
-            url = url,
-            title = if (url == UrlUtils.HOME_URL) getString(R.string.home_page) else url,
-            incognito = incognito,
-            webView = placeholder
-        )
-        placeholder.destroy()
-        tab.webView = createWebView(tab)
+        val wv = WebView(this)
+        val tab = BrowserTab(webView = wv, isPrivate = incognito).apply {
+            this.url = url
+            this.title = if (url == UrlUtils.HOME_URL) getString(R.string.home_page) else url
+        }
+        configureWebView(tab, wv)
         tabs.add(tab)
         if (switchTo) switchToTab(tabs.lastIndex) else updateTabCount()
         if (url != UrlUtils.HOME_URL) tab.webView.loadUrl(url)
@@ -695,10 +703,11 @@ class MainActivity : AppCompatActivity() {
             urlLeadingIcon.setImageResource(R.drawable.ic_search)
             adblockCountBadge.visibility = View.GONE
         } else {
-            urlDisplay.text = UrlUtils.displayHost(tab.url)
+            urlDisplay.text = UrlUtils.extractHost(tab.url) ?: tab.url
             urlLeadingIcon.setImageResource(if (tab.url.startsWith("https://")) R.drawable.ic_lock else R.drawable.ic_search)
-            if (tab.blockedCount > 0) {
-                adblockCountBadge.text = tab.blockedCount.toString()
+            val bc = AdBlocker.getTabBlockedCount(tab.id)
+            if (bc > 0) {
+                adblockCountBadge.text = bc.toString()
                 adblockCountBadge.visibility = View.VISIBLE
             } else {
                 adblockCountBadge.visibility = View.GONE
@@ -780,7 +789,7 @@ class MainActivity : AppCompatActivity() {
             "settings" -> startActivity(Intent(this, SettingsActivity::class.java))
             "bookmarks" -> showBookmarksDialog()
             "add_bookmark" -> {
-                Store.addBookmark(this, tab.title, tab.url)
+                Store.toggleBookmark(this, tab.title, tab.url)
                 Toast.makeText(this, "Favorito adicionado", Toast.LENGTH_SHORT).show()
             }
             "downloads" -> showDownloadsDialog()
@@ -797,7 +806,7 @@ class MainActivity : AppCompatActivity() {
             "text_size" -> showTextSizeDialog()
             "resources" -> showResourcesDialog()
             "site_settings" -> showSiteSettingsDialog(tab.url)
-            "translate" -> loadInCurrentTab(BrowserTools.translateUrl(tab.url))
+            "translate" -> loadInCurrentTab(BrowserTools.buildTranslateUrl(tab.url) ?: UrlUtils.HOME_URL)
             "qr" -> launchQrFallback()
             "adblock" -> {
                 val next = !AppSettings.blockAds(this)
@@ -838,7 +847,7 @@ class MainActivity : AppCompatActivity() {
             }
             "save_offline" -> saveOfflineMht(tab)
             "print_pdf" -> printCurrentPage(tab)
-            "share" -> BrowserTools.shareUrl(this, tab.url, tab.title)
+            "share" -> BrowserTools.shareUrl(this, tab.title, tab.url)
             "open_external" -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(tab.url))) }
             "clear_data" -> {
                 startActivity(Intent(this, SettingsActivity::class.java))
@@ -849,7 +858,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyUserAgent(wv: WebView, desktop: Boolean) {
         wv.settings.userAgentString = if (desktop) AppSettings.DESKTOP_UA else {
             val preset = AppSettings.uaPreset(this)
-            if (preset == UserAgentPreset.ANDROID) WebSettings.getDefaultUserAgent(this) else preset.ua
+            BrowserTools.resolveUserAgent(preset, AppSettings.customUa(this), WebSettings.getDefaultUserAgent(this))
         }
     }
 
@@ -918,7 +927,7 @@ class MainActivity : AppCompatActivity() {
             .setItems(labels) { _, which ->
                 val entry = logs[which]
                 if (entry.host.isNotBlank()) {
-                    AdBlocker.whitelist(this, entry.host) // Quick info or copy
+                    AppSettings.setAdblockWhitelist(this, AppSettings.adblockWhitelist(this) + entry.host); AdBlocker.syncFromPrefs(this) // Quick info or copy
                     copyText(entry.url)
                     Toast.makeText(this, "URL copiada: ${entry.host}", Toast.LENGTH_SHORT).show()
                 }
@@ -1050,7 +1059,7 @@ class MainActivity : AppCompatActivity() {
             createTab(UrlUtils.HOME_URL, incognito = true, switchTo = true)
         }
         view.findViewById<View>(R.id.btnUndoCloseTab)?.setOnClickListener {
-            val last = Store.popRecentlyClosed(this)
+            val last = Store.popLastClosedTab(this)
             if (last != null) {
                 sheet.dismiss()
                 createTab(last.url, incognito = false, switchTo = true)
@@ -1070,8 +1079,8 @@ class MainActivity : AppCompatActivity() {
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
         val removed = tabs.removeAt(index)
-        if (!removed.incognito && removed.url != UrlUtils.HOME_URL) {
-            Store.pushRecentlyClosed(this, removed.title, removed.url)
+        if (!removed.isPrivate && removed.url != UrlUtils.HOME_URL) {
+            Store.pushClosedTab(this, removed.title, removed.url, removed.isPrivate)
         }
         runCatching { removed.webView.destroy() }
         if (tabs.isEmpty()) {
@@ -1114,7 +1123,7 @@ class MainActivity : AppCompatActivity() {
         }
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.downloads)
-            .setItems(items.map { it.title }.toTypedArray()) { _, _ -> }
+            .setItems(items.map { it.filename }.toTypedArray()) { _, _ -> }
             .show()
     }
 
@@ -1132,9 +1141,9 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton("Adicionar") { _, _ ->
                 val t = titleIn.text.toString().trim()
-                val u = UrlUtils.resolveInput(urlIn.text.toString().trim(), "duckduckgo", "")
+                val u = UrlUtils.toUrl(urlIn.text.toString().trim(), "duckduckgo", "") ?: ""
                 if (t.isNotEmpty() && u.startsWith("http")) {
-                    Store.addShortcut(this, t, u)
+                    Store.addOrUpdateShortcut(this, t, u)
                     refreshSpeedDial()
                 }
             }
@@ -1143,7 +1152,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showShortcutOptions(item: ShortcutItem) {
         MaterialAlertDialogBuilder(this)
-            .setTitle(item.title)
+            .setTitle(item.label)
             .setItems(arrayOf("Abrir", "Remover")) { _, which ->
                 if (which == 0) loadInCurrentTab(item.url)
                 else {
@@ -1193,8 +1202,8 @@ class MainActivity : AppCompatActivity() {
                 return
             }
             val item = items[position]
-            holder.badge.setImageDrawable(MonogramDrawable(item.title, item.url, dark, overWallpaper))
-            holder.label.text = item.title
+            holder.badge.setImageDrawable(MonogramDrawable(item.label, item.url, dark, overWallpaper))
+            holder.label.text = item.label
             holder.label.setTextColor(if (overWallpaper || dark) Color.WHITE else Color.parseColor("#111318"))
             holder.itemView.setOnClickListener { onClick(item) }
             holder.itemView.setOnLongClickListener { onLongClick(item); true }
@@ -1259,8 +1268,8 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val t = tabs[position]
-            holder.title.text = (if (t.incognito) "[Anônima] " else "") + t.title
-            holder.url.text = UrlUtils.displayHost(t.url)
+            holder.title.text = (if (t.isPrivate) "[Anônima] " else "") + t.title
+            holder.url.text = UrlUtils.extractHost(t.url) ?: t.url
             holder.itemView.alpha = if (position == current) 1.0f else 0.72f
             holder.itemView.setOnClickListener { onSelect(position) }
             holder.close.setOnClickListener { onClose(position) }

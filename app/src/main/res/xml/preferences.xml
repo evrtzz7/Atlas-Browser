@@ -27,8 +27,8 @@
         <ListPreference
             android:key="ua_preset"
             android:title="Agente de usuário"
-            android:entries="@array/ua_names"
-            android:entryValues="@array/ua_values"
+            android:entries="@array/ua_preset_names"
+            android:entryValues="@array/ua_preset_values"
             android:defaultValue="android"
             app:useSimpleSummaryProvider="true" />
     </PreferenceCategory>

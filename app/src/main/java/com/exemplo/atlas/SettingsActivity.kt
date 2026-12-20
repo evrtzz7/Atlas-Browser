@@ -28,6 +28,7 @@ import com.exemplo.atlas.core.MenuLayoutStore
 import com.exemplo.atlas.core.SettingsSearchIndex
 import com.exemplo.atlas.data.AppSettings
 import com.exemplo.atlas.data.BackupManager
+import com.exemplo.atlas.data.WebDavConfig
 import com.exemplo.atlas.data.UserScript
 import com.exemplo.atlas.data.UserScriptStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -55,7 +56,7 @@ class SettingsActivity : AppCompatActivity() {
         if (uri == null) return@registerForActivityResult
         thread {
             val ok = runCatching {
-                val json = BackupManager.buildBackupJson(this)
+                val json = BackupManager.buildBackupJson(this).toString()
                 contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                 true
             }.getOrDefault(false)
@@ -72,7 +73,7 @@ class SettingsActivity : AppCompatActivity() {
         thread {
             val msg = runCatching {
                 val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
-                BackupManager.restoreBackupJson(this, raw)
+                BackupManager.applyBackupJson(this, raw).message
             }.getOrElse { "Erro: ${it.message}" }
             runOnUiThread {
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -300,7 +301,7 @@ class SettingsActivity : AppCompatActivity() {
 
         private fun showFiltersDialog() {
             val ctx = requireContext()
-            val subs = FilterSubscriptionManager.list(ctx)
+            val subs = FilterSubscriptionManager.listSubscriptions(ctx)
             val items = mutableListOf("+ Adicionar assinatura HTTPS", "Atualizar todas as listas")
             subs.forEach { items.add("${if (it.enabled) "●" else "○"} ${it.name} (${it.ruleCount} regras)") }
             MaterialAlertDialogBuilder(ctx)
@@ -316,23 +317,24 @@ class SettingsActivity : AppCompatActivity() {
                                 .setPositiveButton("Adicionar") { _, _ ->
                                     val url = input.text?.toString()?.trim().orEmpty()
                                     if (url.startsWith("https://")) {
-                                        FilterSubscriptionManager.add(ctx, url, url.substringAfterLast('/').ifBlank { "Lista" })
+                                        FilterSubscriptionManager.addCustom(ctx, url.substringAfterLast('/').ifBlank { "Lista" }, url)
                                         Toast.makeText(ctx, "Assinatura adicionada", Toast.LENGTH_SHORT).show()
                                     }
                                 }
                                 .show()
                         }
                         1 -> thread {
-                            val count = FilterSubscriptionManager.refreshAll(ctx)
-                            AdBlocker.reload(ctx)
-                            activity?.runOnUiThread {
-                                Toast.makeText(ctx, "Atualizado: $count regras ativas", Toast.LENGTH_SHORT).show()
+                            FilterSubscriptionManager.updateAllEnabled(ctx) { res ->
+                                AdBlocker.syncFromPrefs(ctx)
+                                activity?.runOnUiThread {
+                                    Toast.makeText(ctx, "Atualizado: ${res.totalRulesLoaded} regras (${res.succeeded} ok)", Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                         else -> {
                             val sub = subs[which - 2]
-                            FilterSubscriptionManager.toggle(ctx, sub.id, !sub.enabled)
-                            AdBlocker.reload(ctx)
+                            FilterSubscriptionManager.setEnabled(ctx, sub.id, !sub.enabled)
+                            AdBlocker.syncFromPrefs(ctx)
                         }
                     }
                 }
@@ -429,10 +431,8 @@ class SettingsActivity : AppCompatActivity() {
                     val usr = userIn.text.toString().trim()
                     val pwd = passIn.text.toString()
                     AppSettings.saveWebdavMeta(ctx, u, usr)
-                    thread {
-                        val res = runCatching { BackupManager.webdavDownload(ctx, u, usr, pwd) }
-                            .getOrElse { "Erro: ${it.message}" }
-                        activity?.runOnUiThread { Toast.makeText(ctx, res, Toast.LENGTH_LONG).show() }
+                    BackupManager.webDavDownloadAsync(ctx, WebDavConfig(u, usr, pwd)) { res ->
+                        activity?.runOnUiThread { Toast.makeText(ctx, res.message, Toast.LENGTH_LONG).show() }
                     }
                 }
                 .setPositiveButton("Enviar") { _, _ ->
@@ -440,10 +440,8 @@ class SettingsActivity : AppCompatActivity() {
                     val usr = userIn.text.toString().trim()
                     val pwd = passIn.text.toString()
                     AppSettings.saveWebdavMeta(ctx, u, usr)
-                    thread {
-                        val res = runCatching { BackupManager.webdavUpload(ctx, u, usr, pwd) }
-                            .getOrElse { "Erro: ${it.message}" }
-                        activity?.runOnUiThread { Toast.makeText(ctx, res, Toast.LENGTH_LONG).show() }
+                    BackupManager.webDavUploadAsync(ctx, WebDavConfig(u, usr, pwd)) { res ->
+                        activity?.runOnUiThread { Toast.makeText(ctx, res.message, Toast.LENGTH_LONG).show() }
                     }
                 }
                 .show()
