@@ -4,10 +4,28 @@
         <item>DuckDuckGo</item>
         <item>Google</item>
         <item>Bing</item>
+        <item>Brave Search</item>
+        <item>Ecosia</item>
+        <item>Personalizado</item>
     </string-array>
     <string-array name="engine_values">
         <item>duckduckgo</item>
         <item>google</item>
         <item>bing</item>
+        <item>brave</item>
+        <item>ecosia</item>
+        <item>custom</item>
+    </string-array>
+    <string-array name="ua_preset_names">
+        <item>Android (Padrao)</item>
+        <item>Desktop Linux (Chrome)</item>
+        <item>iPhone (Safari)</item>
+        <item>Personalizado</item>
+    </string-array>
+    <string-array name="ua_preset_values">
+        <item>android</item>
+        <item>desktop_linux</item>
+        <item>iphone_safari</item>
+        <item>custom</item>
     </string-array>
 </resources>

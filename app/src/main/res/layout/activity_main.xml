@@ -12,7 +12,7 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Barra superior com pílula fina (48dp) -->
+        <!-- Slim top bar -->
         <LinearLayout
             android:id="@+id/topBar"
             android:layout_width="match_parent"
@@ -26,20 +26,20 @@
             <LinearLayout
                 android:id="@+id/addressPill"
                 android:layout_width="match_parent"
-                android:layout_height="38dp"
+                android:layout_height="36dp"
                 android:background="@drawable/bg_address"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="12dp"
+                android:paddingStart="10dp"
                 android:paddingEnd="4dp">
 
                 <ImageView
                     android:id="@+id/iconLock"
                     android:layout_width="16dp"
                     android:layout_height="16dp"
-                    android:contentDescription="@string/ssl_status"
-                    android:src="@drawable/ic_lock"
-                    app:tint="@color/ssl_secure" />
+                    android:contentDescription="@null"
+                    android:src="@drawable/ic_search"
+                    app:tint="@color/icon_tint_muted" />
 
                 <EditText
                     android:id="@+id/addressBar"
@@ -53,11 +53,55 @@
                     android:importantForAutofill="no"
                     android:inputType="textUri"
                     android:paddingStart="8dp"
-                    android:paddingEnd="6dp"
+                    android:paddingEnd="4dp"
                     android:singleLine="true"
                     android:textColor="@color/text_primary"
                     android:textColorHint="@color/text_hint"
                     android:textSize="14sp" />
+
+                <LinearLayout
+                    android:id="@+id/btnAdBlockBadge"
+                    android:layout_width="wrap_content"
+                    android:layout_height="24dp"
+                    android:layout_marginEnd="2dp"
+                    android:background="@drawable/bg_adblock_pill"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="6dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:layout_width="12dp"
+                        android:layout_height="12dp"
+                        android:contentDescription="@null"
+                        android:src="@drawable/ic_shield"
+                        app:tint="@color/adblock_badge_text" />
+
+                    <TextView
+                        android:id="@+id/adBlockCountBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="3dp"
+                        android:text="0"
+                        android:textColor="@color/adblock_badge_text"
+                        android:textSize="10sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/btnClearUrl"
+                    android:layout_width="30dp"
+                    android:layout_height="30dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/close"
+                    android:padding="7dp"
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/ic_close"
+                    android:visibility="gone"
+                    app:tint="@color/icon_tint_muted" />
 
                 <ImageButton
                     android:id="@+id/btnReload"
@@ -68,30 +112,27 @@
                     android:padding="7dp"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_refresh"
-                    app:tint="@color/icon_tint_muted" />
+                    app:tint="@color/icon_tint" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Barra de progresso fina (2dp) com fundo transparente -->
         <ProgressBar
             android:id="@+id/progress"
             style="?android:attr/progressBarStyleHorizontal"
             android:layout_width="match_parent"
             android:layout_height="2dp"
             android:max="100"
-            android:progress="0"
-            android:progressBackgroundTint="@android:color/transparent"
             android:progressTint="@color/accent"
             android:visibility="gone" />
 
-        <!-- Container da WebView / Start Page nativa -->
         <FrameLayout
             android:id="@+id/webContainer"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1" />
+            android:layout_weight="1"
+            android:background="@color/bg" />
 
-        <!-- Barra de busca na página (oculta por padrão) -->
+        <!-- Find in page bar -->
         <LinearLayout
             android:id="@+id/findBar"
             android:layout_width="match_parent"
@@ -100,7 +141,7 @@
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="12dp"
-            android:paddingEnd="4dp"
+            android:paddingEnd="6dp"
             android:visibility="gone">
 
             <EditText
@@ -109,7 +150,7 @@
                 android:layout_height="match_parent"
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
-                android:hint="@string/find_hint"
+                android:hint="@string/find_in_page"
                 android:imeOptions="actionSearch"
                 android:importantForAutofill="no"
                 android:inputType="text"
@@ -122,8 +163,7 @@
                 android:id="@+id/findCount"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="4dp"
+                android:layout_marginEnd="6dp"
                 android:text="0/0"
                 android:textColor="@color/text_secondary"
                 android:textSize="12sp" />
@@ -133,20 +173,20 @@
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/find_prev"
+                android:contentDescription="@null"
                 android:padding="8dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_chevron_up" />
+                android:src="@drawable/ic_chevron_up"
+                app:tint="@color/icon_tint" />
 
             <ImageButton
                 android:id="@+id/btnFindNext"
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/find_next"
+                android:contentDescription="@null"
                 android:padding="8dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_chevron_down" />
+                android:src="@drawable/ic_chevron_down"
+                app:tint="@color/icon_tint" />
 
             <ImageButton
                 android:id="@+id/btnFindClose"
@@ -155,18 +195,17 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/close"
                 android:padding="8dp"
-                android:scaleType="fitCenter"
-                android:src="@drawable/ic_close" />
+                android:src="@drawable/ic_close"
+                app:tint="@color/icon_tint" />
         </LinearLayout>
 
-        <!-- Divisor fino 0.5dp -->
         <View
             android:id="@+id/bottomDivider"
             android:layout_width="match_parent"
             android:layout_height="0.5dp"
             android:background="@color/divider" />
 
-        <!-- Barra inferior discreta (46dp) com 5 ícones finos -->
+        <!-- Bottom bar (5 icons + horizontal swipe gesture target) -->
         <LinearLayout
             android:id="@+id/bottomBar"
             android:layout_width="match_parent"
@@ -184,7 +223,8 @@
                 android:contentDescription="@string/back"
                 android:padding="12dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_arrow_back" />
+                android:src="@drawable/ic_arrow_back"
+                app:tint="@color/icon_tint" />
 
             <ImageButton
                 android:id="@+id/btnForward"
@@ -195,7 +235,8 @@
                 android:contentDescription="@string/forward"
                 android:padding="12dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_arrow_forward" />
+                android:src="@drawable/ic_arrow_forward"
+                app:tint="@color/icon_tint" />
 
             <ImageButton
                 android:id="@+id/btnHome"
@@ -206,7 +247,8 @@
                 android:contentDescription="@string/home"
                 android:padding="12dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_home" />
+                android:src="@drawable/ic_home"
+                app:tint="@color/icon_tint" />
 
             <FrameLayout
                 android:id="@+id/btnTabs"
@@ -215,7 +257,6 @@
                 android:layout_weight="1"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
-                android:contentDescription="@string/tabs"
                 android:focusable="true">
 
                 <TextView
@@ -225,9 +266,8 @@
                     android:layout_gravity="center"
                     android:background="@drawable/bg_tab_box"
                     android:gravity="center"
-                    android:includeFontPadding="false"
                     android:text="1"
-                    android:textColor="@color/icon_tint"
+                    android:textColor="@color/text_primary"
                     android:textSize="11sp"
                     android:textStyle="bold" />
             </FrameLayout>
@@ -241,7 +281,8 @@
                 android:contentDescription="@string/menu"
                 android:padding="12dp"
                 android:scaleType="fitCenter"
-                android:src="@drawable/ic_more" />
+                android:src="@drawable/ic_more"
+                app:tint="@color/icon_tint" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

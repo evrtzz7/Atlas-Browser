@@ -31,4 +31,10 @@
     <!-- Start Page & Launcher -->
     <color name="shortcut_bg">#F3F4F6</color>
     <color name="launcher_bg">#1D4ED8</color>
+    <color name="adblock_badge_bg">#142563EB</color>
+    <color name="adblock_badge_text">#1D4ED8</color>
+    <color name="danger">#DC2626</color>
+    <color name="success">#16A34A</color>
+    <color name="warning">#D97706</color>
+    <color name="chip_stroke">#D1D5DB</color>
 </resources>

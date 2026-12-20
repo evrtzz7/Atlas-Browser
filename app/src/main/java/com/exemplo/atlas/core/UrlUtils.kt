@@ -1,7 +1,8 @@
-package com.exemplo.atlas
+package com.exemplo.atlas.core
 
 import android.net.Uri
 import java.net.URLEncoder
+import java.util.Locale
 
 object UrlUtils {
     const val HOME_URL = "about:home"
@@ -16,24 +17,44 @@ object UrlUtils {
         url.isNullOrBlank() || url.equals(HOME_URL, ignoreCase = true)
 
     fun isBlockedScheme(input: String): Boolean {
-        val lower = input.trim().lowercase()
+        val lower = input.trim().lowercase(Locale.ROOT)
         return lower.startsWith("javascript:") || lower.startsWith("vbscript:")
     }
 
     fun isHttpUrl(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
-        val lower = url.trim().lowercase()
+        val lower = url.trim().lowercase(Locale.ROOT)
         return lower.startsWith("http://") || lower.startsWith("https://")
     }
 
     fun extractHost(url: String?): String? =
         url?.let { runCatching { Uri.parse(it).host }.getOrNull() }
 
-    fun toUrl(input: String, engine: String): String? {
+    fun normalizeHost(hostOrUrl: String?): String? {
+        if (hostOrUrl.isNullOrBlank()) return null
+        val candidate = if (hostOrUrl.contains("://")) extractHost(hostOrUrl) else hostOrUrl
+        return candidate?.trim()
+            ?.lowercase(Locale.ROOT)
+            ?.removePrefix("www.")
+            ?.trimEnd('.')
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    fun normalizeShortcutUrl(raw: String): String? {
+        val text = raw.trim()
+        if (text.isEmpty() || isBlockedScheme(text)) return null
+        val lower = text.lowercase(Locale.ROOT)
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return text
+        if (LOCAL_HOST_REGEX.matches(text) || IPV4_PORT_REGEX.matches(text)) return "http://$text"
+        if (!text.contains(' ') && text.contains('.')) return "https://$text"
+        return null
+    }
+
+    fun toUrl(input: String, engine: String, customSearchTemplate: String = ""): String? {
         val text = input.trim()
         if (text.isEmpty()) return HOME_URL
         if (isBlockedScheme(text)) return null
-        val lower = text.lowercase()
+        val lower = text.lowercase(Locale.ROOT)
         if (lower == HOME_URL) return HOME_URL
         if (lower.startsWith("http://") || lower.startsWith("https://") ||
             lower.startsWith("about:") || lower.startsWith("data:")
@@ -46,14 +67,22 @@ object UrlUtils {
         if (!text.contains(' ') && text.contains('.') && !text.endsWith('.')) {
             return "https://$text"
         }
-        return searchUrl(engine, text)
+        return searchUrl(engine, text, customSearchTemplate)
     }
 
-    fun searchUrl(engine: String, query: String): String {
+    fun searchUrl(engine: String, query: String, customTemplate: String = ""): String {
         val q = URLEncoder.encode(query, "UTF-8")
         return when (engine) {
             "google" -> "https://www.google.com/search?q=$q"
             "bing" -> "https://www.bing.com/search?q=$q"
+            "brave" -> "https://search.brave.com/search?q=$q"
+            "ecosia" -> "https://www.ecosia.org/search?q=$q"
+            "custom" -> {
+                val tpl = customTemplate.trim()
+                if (tpl.contains("%s")) tpl.replace("%s", q)
+                else if (tpl.startsWith("http://") || tpl.startsWith("https://")) "$tpl$q"
+                else "https://duckduckgo.com/?q=$q"
+            }
             else -> "https://duckduckgo.com/?q=$q"
         }
     }
