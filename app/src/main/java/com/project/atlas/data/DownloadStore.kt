@@ -5,9 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import com.project.atlas.core.UrlUtils
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -36,7 +33,9 @@ data class DownloadRecord(
     val mimeType: String = "application/octet-stream",
     val sizeBytes: Long = -1L,
     val status: DownloadStatus = DownloadStatus.PENDING,
-    val timestamp: Long = System.currentTimeMillis()
+    val timestamp: Long = System.currentTimeMillis(),
+    val downloadedBytes: Long = 0L,
+    val localUri: String = ""
 )
 
 object DownloadStore {
@@ -70,7 +69,9 @@ object DownloadStore {
                         mimeType = o.optString("mimeType", "application/octet-stream"),
                         sizeBytes = o.optLong("sizeBytes", -1L),
                         status = DownloadStatus.fromString(o.optString("status")),
-                        timestamp = o.optLong("timestamp", 0L)
+                        timestamp = o.optLong("timestamp", 0L),
+                        downloadedBytes = o.optLong("downloadedBytes", 0L),
+                        localUri = o.optString("localUri", "")
                     )
                 )
             }
@@ -90,6 +91,8 @@ object DownloadStore {
                 put("sizeBytes", r.sizeBytes)
                 put("status", r.status.name)
                 put("timestamp", r.timestamp)
+                put("downloadedBytes", r.downloadedBytes)
+                put("localUri", r.localUri)
             })
         }
         prefs(ctx).edit().putString(KEY_LIST, arr.toString()).apply()
@@ -105,6 +108,30 @@ object DownloadStore {
     }
 
     @Synchronized
+    fun updateProgress(
+        ctx: Context,
+        id: Long,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        status: DownloadStatus,
+        localUri: String? = null,
+        mimeType: String? = null
+    ) {
+        val list = load(ctx)
+        val idx = list.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val cur = list[idx]
+        list[idx] = cur.copy(
+            downloadedBytes = downloadedBytes,
+            sizeBytes = if (totalBytes > 0L) totalBytes else cur.sizeBytes,
+            status = status,
+            localUri = localUri ?: cur.localUri,
+            mimeType = mimeType ?: cur.mimeType
+        )
+        save(ctx, list)
+    }
+
+    @Synchronized
     fun list(ctx: Context): List<DownloadRecord> {
         val list = load(ctx)
         val manager = dm(ctx)
@@ -112,18 +139,21 @@ object DownloadStore {
             var changed = false
             for (i in list.indices) {
                 val r = list[i]
-                if (r.id <= 0L) continue
-                if (r.status == DownloadStatus.COMPLETED || r.status == DownloadStatus.CANCELLED) continue
+                // Downloads feitos pelo AtlasDownloader já têm progresso próprio e timestamp como ID
+                if (r.id <= 0L || r.id >= 1_000_000_000_000L) continue
+                if (r.status == DownloadStatus.COMPLETED || r.status == DownloadStatus.CANCELLED || r.status == DownloadStatus.FAILED) continue
                 runCatching {
                     val q = DownloadManager.Query().setFilterById(r.id)
                     manager.query(q)?.use { c ->
                         if (c.moveToFirst()) {
                             val stIdx = c.getColumnIndex(DownloadManager.COLUMN_STATUS)
                             val szIdx = c.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                            val dlIdx = c.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
                             val st = if (stIdx >= 0) DownloadStatus.fromManagerStatus(c.getInt(stIdx)) else r.status
                             val sz = if (szIdx >= 0) c.getLong(szIdx) else r.sizeBytes
-                            if (st != r.status || sz != r.sizeBytes) {
-                                list[i] = r.copy(status = st, sizeBytes = sz)
+                            val dl = if (dlIdx >= 0) c.getLong(dlIdx) else r.downloadedBytes
+                            if (st != r.status || sz != r.sizeBytes || dl != r.downloadedBytes) {
+                                list[i] = r.copy(status = st, sizeBytes = sz, downloadedBytes = dl)
                                 changed = true
                             }
                         }
@@ -135,10 +165,19 @@ object DownloadStore {
         return list.toList()
     }
 
+    fun resolveUri(ctx: Context, record: DownloadRecord): Uri? {
+        if (record.localUri.isNotBlank()) {
+            return runCatching { Uri.parse(record.localUri) }.getOrNull()
+        }
+        if (record.id > 0L && record.id < 1_000_000_000_000L) {
+            return runCatching { dm(ctx)?.getUriForDownloadedFile(record.id) }.getOrNull()
+        }
+        return null
+    }
+
     fun open(ctx: Context, record: DownloadRecord): Boolean {
-        val manager = dm(ctx) ?: return false
+        val uri = resolveUri(ctx, record) ?: return false
         return runCatching {
-            val uri = manager.getUriForDownloadedFile(record.id) ?: return false
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, record.mimeType.ifBlank { "*/*" })
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -150,17 +189,17 @@ object DownloadStore {
 
     @Synchronized
     fun delete(ctx: Context, record: DownloadRecord) {
-        if (record.id > 0L) runCatching { dm(ctx)?.remove(record.id) }
-        val list = load(ctx)
-        if (list.removeAll { it.id == record.id && it.timestamp == record.timestamp }) {
-            save(ctx, list)
-        }
+        delete(ctx, record, deleteFile = true)
     }
 
     @Synchronized
     fun delete(ctx: Context, record: DownloadRecord, deleteFile: Boolean) {
-        if (deleteFile && record.id > 0L) {
-            runCatching { dm(ctx)?.remove(record.id) }
+        if (deleteFile) {
+            if (record.localUri.startsWith("content://")) {
+                runCatching { ctx.contentResolver.delete(Uri.parse(record.localUri), null, null) }
+            } else if (record.id > 0L && record.id < 1_000_000_000_000L) {
+                runCatching { dm(ctx)?.remove(record.id) }
+            }
         }
         val list = load(ctx)
         if (list.removeAll { it.id == record.id && it.timestamp == record.timestamp }) {

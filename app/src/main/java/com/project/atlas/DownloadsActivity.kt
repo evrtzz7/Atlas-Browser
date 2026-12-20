@@ -34,6 +34,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.project.atlas.core.AtlasDownloader
 import com.project.atlas.data.DownloadRecord
 import com.project.atlas.data.DownloadStatus
 import com.project.atlas.data.DownloadStore
@@ -156,7 +157,7 @@ class DownloadsActivity : AppCompatActivity() {
         override fun run() {
             reloadData()
             if (allRecords.any { it.status == DownloadStatus.PENDING || it.status == DownloadStatus.RUNNING }) {
-                refreshHandler.postDelayed(this, 1500L)
+                refreshHandler.postDelayed(this, 700L)
             }
         }
     }
@@ -404,11 +405,20 @@ class DownloadsActivity : AppCompatActivity() {
     private fun formatMeta(record: DownloadRecord): String {
         val sizeStr = formatSize(record.sizeBytes)
         return when (record.status) {
-            DownloadStatus.PENDING -> "$sizeStr · Pendente"
-            DownloadStatus.RUNNING -> "$sizeStr · Baixando…"
+            DownloadStatus.PENDING -> if (record.downloadedBytes > 0L) "${formatSize(record.downloadedBytes)} · Pendente" else "Pendente"
+            DownloadStatus.RUNNING -> {
+                if (record.sizeBytes > 0L) {
+                    val pct = ((record.downloadedBytes * 100L) / record.sizeBytes).coerceIn(0L, 100L)
+                    "${formatSize(record.downloadedBytes)} / $sizeStr · $pct%"
+                } else if (record.downloadedBytes > 0L) {
+                    "${formatSize(record.downloadedBytes)} · Baixando…"
+                } else {
+                    "Baixando…"
+                }
+            }
             DownloadStatus.PAUSED -> "$sizeStr · Pausado"
-            DownloadStatus.FAILED -> "$sizeStr · Falhou"
-            DownloadStatus.CANCELLED -> "$sizeStr · Cancelado"
+            DownloadStatus.FAILED -> "Falhou"
+            DownloadStatus.CANCELLED -> "Cancelado"
             DownloadStatus.COMPLETED -> sizeStr
         }
     }
@@ -485,8 +495,7 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun shareDownload(record: DownloadRecord) {
-        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-        val fileUri = if (record.id > 0L) runCatching { manager?.getUriForDownloadedFile(record.id) }.getOrNull() else null
+        val fileUri = DownloadStore.resolveUri(this, record)
         val intent = if (fileUri != null) {
             Intent(Intent.ACTION_SEND).apply {
                 type = record.mimeType.ifBlank { "*/*" }
@@ -546,35 +555,16 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun enqueueDownload(url: String, filename: String, mimeType: String) {
-        val uri = runCatching { Uri.parse(url) }.getOrNull()
-        if (uri == null || (uri.scheme != "http" && uri.scheme != "https")) {
-            Toast.makeText(this, "URL inválida", Toast.LENGTH_SHORT).show()
-            return
-        }
-        runCatching {
-            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val req = DownloadManager.Request(uri)
-                .setTitle(filename)
-                .setMimeType(mimeType.ifBlank { "application/octet-stream" })
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
-            val id = dm.enqueue(req)
-            DownloadStore.record(
-                this,
-                DownloadRecord(
-                    id = id,
-                    filename = filename,
-                    url = url,
-                    mimeType = mimeType.ifBlank { "application/octet-stream" },
-                    sizeBytes = -1L,
-                    status = DownloadStatus.PENDING,
-                    timestamp = System.currentTimeMillis()
-                )
-            )
-            Toast.makeText(this, "Download iniciado", Toast.LENGTH_SHORT).show()
+        val started = AtlasDownloader.start(
+            context = this,
+            rawUrl = url,
+            suggestedFilename = filename,
+            mimeType = mimeType
+        )
+        if (started) {
             reloadData()
-        }.onFailure {
-            Toast.makeText(this, "Falha ao iniciar download", Toast.LENGTH_SHORT).show()
+            refreshHandler.removeCallbacks(refreshRunnable)
+            refreshHandler.postDelayed(refreshRunnable, 400L)
         }
     }
 

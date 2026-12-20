@@ -82,6 +82,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.project.atlas.adblock.AdBlocker
 import com.project.atlas.core.ActionRegistry
+import com.project.atlas.core.AtlasDownloader
 import com.project.atlas.core.BrowserTab
 import com.project.atlas.core.ContextMenuStore
 import com.project.atlas.core.BrowserTools
@@ -944,20 +945,15 @@ class MainActivity : AppCompatActivity() {
             val hit = (view as? WebView)?.hitTestResult ?: return@setOnLongClickListener false
             showWebViewContextMenu(hit)
         }
-        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, size ->
-            runCatching {
-                val fname = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                val req = DownloadManager.Request(Uri.parse(url))
-                    .setMimeType(mimeType)
-                    .addRequestHeader("User-Agent", userAgent)
-                    .setTitle(fname)
-                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname)
-                val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-                val id = dm.enqueue(req)
-                DownloadStore.record(this, DownloadRecord(id, fname, url, mimeType ?: "application/octet-stream", size))
-            }
-            Toast.makeText(this, "Download iniciado", Toast.LENGTH_SHORT).show()
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+            AtlasDownloader.start(
+                context = this,
+                rawUrl = url.orEmpty(),
+                mimeType = mimeType,
+                userAgent = userAgent,
+                referer = tab.url,
+                contentDisposition = contentDisposition
+            )
         }
 
         wv.webViewClient = object : WebViewClient() {

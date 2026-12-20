@@ -134,8 +134,14 @@ class SettingsActivity : AppCompatActivity() {
             HubRow(R.drawable.ic_tune, getString(R.string.general), "Busca, início, gestos, agente") {
                 showPrefs(getString(R.string.general), "cat_general")
             },
-            HubRow(R.drawable.ic_palette, getString(R.string.appearance), "Barras, wallpaper, menu 5x2") {
-                showAppearanceChooser()
+            HubRow(R.drawable.ic_palette, getString(R.string.appearance), "Editor visual da Home ao vivo") {
+                openLiveAppearanceEditor()
+            },
+            HubRow(R.drawable.ic_layers, getString(R.string.toolbar_settings_title), "Posição, estilo, barra de abas") {
+                startActivity(Intent(this, ToolbarSettingsActivity::class.java))
+            },
+            HubRow(R.drawable.ic_menu_asym, getString(R.string.customize_menu), "Organizar itens do menu 5×2") {
+                startActivity(Intent(this, MenuCustomizerActivity::class.java))
             },
             HubRow(R.drawable.ic_shield, getString(R.string.privacy), "AdBlock, WebRTC, DNT, HTTPS") {
                 showPrefs(getString(R.string.privacy), "cat_privacy")
@@ -174,29 +180,13 @@ class SettingsActivity : AppCompatActivity() {
         recycler.adapter = RowAdapter(rows)
     }
 
-    private fun showAppearanceChooser() {
-        val opts = arrayOf(
-            "Editor visual da Home (ao vivo)",
-            "Configurações das barras & wallpaper",
-            "Personalizar menu 5×2 (arrastar e soltar)"
-        )
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.appearance)
-            .setItems(opts) { _, which ->
-                when (which) {
-                    0 -> {
-                        val i = Intent(this, MainActivity::class.java).apply {
-                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-                            putExtra(MainActivity.EXTRA_OPEN_APPEARANCE_EDITOR, true)
-                        }
-                        startActivity(i)
-                        finish()
-                    }
-                    1 -> startActivity(Intent(this, ToolbarSettingsActivity::class.java))
-                    else -> startActivity(Intent(this, MenuCustomizerActivity::class.java))
-                }
-            }
-            .show()
+    private fun openLiveAppearanceEditor() {
+        val i = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(MainActivity.EXTRA_OPEN_APPEARANCE_EDITOR, true)
+        }
+        startActivity(i)
+        finish()
     }
 
     private fun showDataStorageChooser() {
