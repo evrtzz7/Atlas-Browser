@@ -63,5 +63,16 @@
             android:label="@string/resource_detector"
             android:parentActivityName=".MainActivity" />
 
+        <activity
+            android:name=".GesturesActivity"
+            android:exported="false"
+            android:label="Gestos"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
+            android:name=".ContextMenuSettingsActivity"
+            android:exported="false"
+            android:label="Customize context menu"
+            android:parentActivityName=".SettingsActivity" />
     </application>
 </manifest>

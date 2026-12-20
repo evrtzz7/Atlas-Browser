@@ -3,6 +3,8 @@
     <string name="app_name">Atlas Browser</string>
     <string name="home_page">Página inicial</string>
     <string name="search_or_url">Pesquisar ou digitar endereço</string>
+    <string name="search_hint">Pesquisar</string>
+    <string name="omnibox_go">Ir</string>
     <string name="settings">Ajustes</string>
     <string name="toolbar_settings_title">Configurações das barras</string>
     <string name="customize_menu">Personalizar menu</string>

@@ -13,6 +13,10 @@ data class SettingSearchEntry(
 
 object SettingsSearchIndex {
     val ALL = listOf(
+        SettingSearchEntry("context_menu", "Customize context menu", "Geral", "menu contexto segurar link imagem", "open_context_menu"),
+        SettingSearchEntry("gestures_hub", "Gestos", "Geral", "gestos swipe atalhos botoes video player volume", "open_gestures"),
+        SettingSearchEntry("download_location", "Local de download", "Geral", "pasta download sdcard", "cat_general"),
+        SettingSearchEntry("external_video_player", "Player de vídeo externo", "Geral", "video player externo compartilhar", "cat_general"),
         SettingSearchEntry("general", "Motor de busca", "Geral", "google duckduckgo bing pesquisa search", "cat_general"),
         SettingSearchEntry("home_url", "Página inicial", "Geral", "home inicio wallpaper", "cat_general"),
         SettingSearchEntry("gestures", "Gestos na barra", "Geral", "swipe deslizar abas", "cat_general"),

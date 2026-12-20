@@ -22,7 +22,8 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="2dp"
-        android:layout_gravity="top"
+        android:layout_gravity="bottom"
+        android:elevation="12dp"
         android:max="100"
         android:progressTint="@color/accent"
         android:visibility="gone" />
@@ -174,14 +175,14 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="12dp"
-            android:layout_marginBottom="70dp"
-            android:background="@drawable/bg_search_pill"
-            android:elevation="8dp"
+            android:layout_marginStart="0dp"
+            android:layout_marginEnd="0dp"
+            android:layout_marginBottom="52dp"
+            android:background="@drawable/bg_omnibox_docked"
+            android:elevation="10dp"
             android:orientation="vertical"
-            android:paddingTop="6dp"
-            android:paddingBottom="6dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
             android:visibility="gone" />
 
         <LinearLayout
@@ -189,14 +190,14 @@
             android:layout_width="match_parent"
             android:layout_height="52dp"
             android:layout_gravity="bottom"
-            android:layout_marginStart="12dp"
-            android:layout_marginEnd="12dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/bg_search_pill"
-            android:elevation="8dp"
+            android:layout_marginStart="0dp"
+            android:layout_marginEnd="0dp"
+            android:layout_marginBottom="0dp"
+            android:background="@drawable/bg_omnibox_docked"
+            android:elevation="10dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="14dp"
+            android:paddingStart="16dp"
             android:paddingEnd="6dp">
 
             <ImageView
@@ -209,17 +210,28 @@
                 android:id="@+id/omniboxInput"
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
-                android:layout_marginStart="8dp"
+                android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:background="@null"
-                android:hint="@string/search_or_url"
+                android:fontFamily="sans-serif"
+                android:hint="@string/search_hint"
                 android:imeOptions="actionGo"
                 android:inputType="textUri"
                 android:selectAllOnFocus="true"
                 android:singleLine="true"
-                android:textColor="@color/text_primary"
-                android:textColorHint="@color/text_secondary"
-                android:textSize="15sp" />
+                android:textColor="#F2F4F8"
+                android:textColorHint="#9AA2B1"
+                android:textSize="15sp"
+                android:textStyle="normal" />
+
+            <ImageButton
+                android:id="@+id/btnOmniboxClear"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Limpar"
+                android:src="@drawable/ic_close"
+                android:visibility="gone" />
 
             <ImageButton
                 android:id="@+id/btnOmniboxQr"
@@ -227,15 +239,15 @@
                 android:layout_height="40dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/qr_scanner"
-                android:src="@drawable/ic_qr" />
+                android:src="@drawable/ic_scan_frame" />
 
             <ImageButton
-                android:id="@+id/btnOmniboxClear"
+                android:id="@+id/btnOmniboxGo"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Limpar"
-                android:src="@drawable/ic_close" />
+                android:contentDescription="@string/omnibox_go"
+                android:src="@drawable/ic_chevron_right" />
         </LinearLayout>
     </FrameLayout>
 

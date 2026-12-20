@@ -180,4 +180,19 @@ object AppSettings {
         if (pending) sp.edit().putBoolean("pending_cache_clear", false).apply()
         return pending
     }
+
+    fun downloadLocation(ctx: Context): String =
+        prefs(ctx).getString("download_location", "/sdcard/Download")?.ifBlank { "/sdcard/Download" }
+            ?: "/sdcard/Download"
+
+    fun setDownloadLocation(ctx: Context, path: String) {
+        prefs(ctx).edit().putString("download_location", path.trim().ifBlank { "/sdcard/Download" }).apply()
+    }
+
+    fun externalVideoPlayer(ctx: Context): String =
+        prefs(ctx).getString("external_video_player", "system_share") ?: "system_share"
+
+    fun setExternalVideoPlayer(ctx: Context, mode: String) {
+        prefs(ctx).edit().putString("external_video_player", mode).apply()
+    }
 }

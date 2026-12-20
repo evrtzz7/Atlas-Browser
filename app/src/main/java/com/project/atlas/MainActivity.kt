@@ -75,7 +75,9 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.project.atlas.adblock.AdBlocker
+import com.project.atlas.core.ActionRegistry
 import com.project.atlas.core.BrowserTab
+import com.project.atlas.core.ContextMenuStore
 import com.project.atlas.core.BrowserTools
 import com.project.atlas.core.DataCleaner
 import com.project.atlas.core.IntentFirewall
@@ -144,6 +146,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var omniboxCard: LinearLayout
     private lateinit var omniboxInput: EditText
     private lateinit var omniboxSuggestions: LinearLayout
+    private lateinit var btnOmniboxClear: ImageButton
+    private lateinit var btnOmniboxGo: ImageButton
+    private var lastSysTop: Int = 0
+    private var lastSysBottom: Int = 0
     private var animatingSwitch = false
 
     private lateinit var tabStripScroll: HorizontalScrollView
@@ -369,6 +375,8 @@ class MainActivity : AppCompatActivity() {
         omniboxCard = findViewById(R.id.omniboxCard)
         omniboxInput = findViewById(R.id.omniboxInput)
         omniboxSuggestions = findViewById(R.id.omniboxSuggestions)
+        btnOmniboxClear = findViewById(R.id.btnOmniboxClear)
+        btnOmniboxGo = findViewById(R.id.btnOmniboxGo)
 
         tabStripScroll = findViewById(R.id.tabStripScroll)
         tabStripContainer = findViewById(R.id.tabStripContainer)
@@ -389,29 +397,56 @@ class MainActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.rootContainer)) { _, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
-            val floating = AppSettings.toolbarStyle(this) == "floating"
+            lastSysTop = sys.top
+            lastSysBottom = sys.bottom
+            val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
+            val isFloating = if (isHome) AppSettings.toolbarStyle(this) == "floating" else false
             val isTop = AppSettings.toolbarPosition(this) == "top"
+            val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
             if (isTop) {
-                lp.topMargin = sys.top + (if (floating) dp(8) else 0)
+                lp.topMargin = sys.top + (if (isFloating) dp(8) else 0)
                 lp.bottomMargin = 0
             } else {
                 lp.topMargin = 0
-                lp.bottomMargin = sys.bottom + (if (floating) dp(8) else 0)
+                lp.bottomMargin = sys.bottom + (if (isFloating) dp(8) else 0)
             }
             unifiedBar.layoutParams = lp
             val omLp = omniboxCard.layoutParams as FrameLayout.LayoutParams
+            val omSugLp = omniboxSuggestions.layoutParams as FrameLayout.LayoutParams
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            omLp.marginStart = 0
+            omLp.marginEnd = 0
+            omSugLp.marginStart = 0
+            omSugLp.marginEnd = 0
             if (isTop) {
                 omLp.gravity = Gravity.TOP
-                omLp.topMargin = sys.top + dp(8)
+                omLp.topMargin = sys.top
                 omLp.bottomMargin = 0
+                omSugLp.gravity = Gravity.TOP
+                omSugLp.topMargin = sys.top + dp(52)
+                omSugLp.bottomMargin = 0
             } else {
+                val baseBottom = maxOf(sys.bottom, ime.bottom)
                 omLp.gravity = Gravity.BOTTOM
                 omLp.topMargin = 0
-                omLp.bottomMargin = maxOf(sys.bottom, ime.bottom) + dp(8)
+                omLp.bottomMargin = baseBottom
+                omSugLp.gravity = Gravity.BOTTOM
+                omSugLp.topMargin = 0
+                omSugLp.bottomMargin = baseBottom + dp(52)
             }
             omniboxCard.layoutParams = omLp
+            omniboxSuggestions.layoutParams = omSugLp
+            val pbLp = progressBar.layoutParams as FrameLayout.LayoutParams
+            if (isTop) {
+                pbLp.gravity = Gravity.TOP
+                pbLp.topMargin = sys.top + (if (isFloating) dp(64) else dp(48))
+                pbLp.bottomMargin = 0
+            } else {
+                pbLp.gravity = Gravity.BOTTOM
+                pbLp.topMargin = 0
+                pbLp.bottomMargin = sys.bottom + (if (isFloating) dp(66) else dp(48))
+            }
+            progressBar.layoutParams = pbLp
             val tsLp = tabStripScroll.layoutParams as FrameLayout.LayoutParams
             if (isTop) {
                 tsLp.gravity = Gravity.TOP
@@ -519,47 +554,77 @@ class MainActivity : AppCompatActivity() {
     private fun applyToolbarPreferences() {
         val pos = AppSettings.toolbarPosition(this)
         val style = AppSettings.toolbarStyle(this)
-        val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
+        val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
         val isTop = pos == "top"
-        val isFloating = style == "floating"
+        val isFloating = if (isHome) style == "floating" else false
 
+        val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
+        val pillLp = urlPill.layoutParams as LinearLayout.LayoutParams
         lp.gravity = if (isTop) Gravity.TOP else Gravity.BOTTOM
-        val side = if (isFloating) dp(12) else 0
-        lp.marginStart = side
-        lp.marginEnd = side
-        val baseBg = getColor(R.color.bar_surface_translucent)
-        val alpha = ((AppSettings.searchOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
-        val borderAlpha = ((AppSettings.searchBorderOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
-        val strokeW = dp(AppSettings.searchBorderWidthDp(this))
-        val cornerR = if (isFloating) dp(AppSettings.searchRadiusDp(this)).toFloat() else 0f
-        val pillDrawable = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = if (isFloating) dp(AppSettings.searchRadiusDp(this@MainActivity)).toFloat() else dp(12).toFloat()
-            setColor(Color.argb(alpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg)))
-            if (strokeW > 0 && borderAlpha > 0) {
-                val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-                setStroke(strokeW, Color.argb(borderAlpha, if (isDark) 255 else 0, if (isDark) 255 else 0, if (isDark) 255 else 0))
-            }
-        }
-        if (isFloating) {
+
+        if (isHome && isFloating) {
+            // Home (about:home): container transparente + pílula flutuante translúcida + 3 ícones soltos
+            lp.height = dp(56)
+            lp.marginStart = dp(12)
+            lp.marginEnd = dp(10)
+            lp.topMargin = if (isTop) lastSysTop + dp(8) else 0
+            lp.bottomMargin = if (isTop) 0 else lastSysBottom + dp(8)
+            unifiedBar.setPadding(0, 0, 0, 0)
             unifiedBar.background = null
             unifiedBar.elevation = 0f
-            urlPill.background = pillDrawable
-        } else {
-            val dockDrawable = GradientDrawable().apply {
+
+            pillLp.height = dp(44)
+            pillLp.marginEnd = dp(14)
+            val baseBg = getColor(R.color.bar_surface_translucent)
+            val alpha = ((AppSettings.searchOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
+            val borderAlpha = ((AppSettings.searchBorderOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
+            val strokeW = dp(AppSettings.searchBorderWidthDp(this))
+            val pillDrawable = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = 0f
+                cornerRadius = dp(AppSettings.searchRadiusDp(this@MainActivity)).toFloat()
                 setColor(Color.argb(alpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg)))
+                if (strokeW > 0 && borderAlpha > 0) {
+                    val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                    setStroke(strokeW, Color.argb(borderAlpha, if (isDark) 255 else 0, if (isDark) 255 else 0, if (isDark) 255 else 0))
+                }
             }
-            unifiedBar.background = dockDrawable
-            unifiedBar.elevation = dp(4).toFloat()
             urlPill.background = pillDrawable
+            urlPill.background?.setTintList(null)
+        } else {
+            // Web (65616.jpg) ou modo ancorado explícito: barra clean docked 48dp #121214
+            lp.height = dp(48)
+            lp.marginStart = 0
+            lp.marginEnd = 0
+            lp.topMargin = if (isTop) lastSysTop else 0
+            lp.bottomMargin = if (isTop) 0 else lastSysBottom
+            unifiedBar.setPadding(dp(12), 0, dp(6), 0)
+            unifiedBar.setBackgroundResource(R.drawable.bg_web_bar_docked)
+            unifiedBar.elevation = dp(4).toFloat()
+
+            pillLp.height = dp(34)
+            pillLp.marginEnd = dp(10)
+            urlPill.setBackgroundResource(R.drawable.bg_web_url_pill)
         }
+
+        urlPill.layoutParams = pillLp
         unifiedBar.layoutParams = lp
+
+        val pbLp = progressBar.layoutParams as FrameLayout.LayoutParams
+        if (isTop) {
+            pbLp.gravity = Gravity.TOP
+            pbLp.topMargin = lastSysTop + (if (isHome && isFloating) dp(64) else dp(48))
+            pbLp.bottomMargin = 0
+        } else {
+            pbLp.gravity = Gravity.BOTTOM
+            pbLp.topMargin = 0
+            pbLp.bottomMargin = lastSysBottom + (if (isHome && isFloating) dp(66) else dp(48))
+        }
+        progressBar.layoutParams = pbLp
+
         tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this)) View.VISIBLE else View.GONE
         refreshTabStrip()
         ViewCompat.requestApplyInsets(unifiedBar)
-        if (currentTab()?.url == UrlUtils.HOME_URL && !AppSettings.homeSearchVisible(this)) {
+        if (isHome && !AppSettings.homeSearchVisible(this)) {
             urlPill.visibility = View.INVISIBLE
         } else {
             urlPill.visibility = View.VISIBLE
@@ -580,39 +645,52 @@ class MainActivity : AppCompatActivity() {
         unifiedBar.animate().translationY(dir * dp(84)).setDuration(180).start()
     }
 
+    private fun submitOmnibox() {
+        val raw = omniboxInput.text?.toString().orEmpty()
+        closeOmnibox()
+        if (raw.isNotBlank()) {
+            val target = UrlUtils.toUrl(raw, AppSettings.searchEngine(this), AppSettings.customSearchUrl(this)) ?: UrlUtils.HOME_URL
+            loadInCurrentTab(target)
+        }
+    }
+
     private fun setupOmnibox() {
         omniboxInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-            override fun afterTextChanged(s: Editable?) = refreshOmniboxSuggestions(s?.toString().orEmpty())
+            override fun afterTextChanged(s: Editable?) {
+                val txt = s?.toString().orEmpty()
+                btnOmniboxClear.visibility = if (txt.isEmpty()) View.GONE else View.VISIBLE
+                refreshOmniboxSuggestions(txt)
+            }
         })
         omniboxInput.setOnEditorActionListener { _, actionId, event ->
             val go = actionId == EditorInfo.IME_ACTION_GO ||
                 actionId == EditorInfo.IME_ACTION_SEARCH ||
                 (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
             if (go) {
-                val raw = omniboxInput.text?.toString().orEmpty()
-                closeOmnibox()
-                if (raw.isNotBlank()) {
-                    val target = UrlUtils.toUrl(raw, AppSettings.searchEngine(this), AppSettings.customSearchUrl(this)) ?: UrlUtils.HOME_URL
-                    loadInCurrentTab(target)
-                }
+                submitOmnibox()
                 true
             } else false
         }
-        findViewById<ImageButton>(R.id.btnOmniboxClear).setOnClickListener {
-            if (omniboxInput.text.isNullOrEmpty()) closeOmnibox() else omniboxInput.setText("")
+        btnOmniboxClear.setOnClickListener {
+            omniboxInput.setText("")
         }
         findViewById<ImageButton>(R.id.btnOmniboxQr).setOnClickListener {
             closeOmnibox()
             launchQrFallback()
+        }
+        btnOmniboxGo.setOnClickListener {
+            submitOmnibox()
         }
         omniboxOverlay.setOnClickListener { closeOmnibox() }
     }
 
     private fun openOmnibox() {
         val cur = currentTab()?.url.orEmpty()
-        omniboxInput.setText(if (cur == UrlUtils.HOME_URL) "" else cur)
+        val initial = if (cur == UrlUtils.HOME_URL) "" else cur
+        omniboxInput.setText(initial)
+        btnOmniboxClear.visibility = if (initial.isEmpty()) View.GONE else View.VISIBLE
         omniboxOverlay.visibility = View.VISIBLE
         omniboxInput.requestFocus()
         omniboxInput.selectAll()
@@ -705,6 +783,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        wv.setOnLongClickListener { view ->
+            val hit = (view as? WebView)?.hitTestResult ?: return@setOnLongClickListener false
+            showWebViewContextMenu(hit)
+        }
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, size ->
             runCatching {
                 val fname = URLUtil.guessFileName(url, contentDisposition, mimeType)
@@ -1038,6 +1120,7 @@ class MainActivity : AppCompatActivity() {
                 adblockCountBadge.visibility = View.GONE
             }
         }
+        applyToolbarPreferences()
         updateDetectorPill()
     }
 
@@ -1916,6 +1999,120 @@ class MainActivity : AppCompatActivity() {
             val value: TextView = v.findViewById(R.id.menuTileValue)
             val label: TextView = v.findViewById(R.id.menuTileLabel)
         }
+    }
+
+    private fun executeBrowserAction(actionId: String) {
+        val tab = currentTab()
+        when (actionId) {
+            ActionRegistry.NONE -> Unit
+            ActionRegistry.NEW_TAB -> createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
+            ActionRegistry.PREV_TAB -> if (tabs.size > 1) switchToTabAnimated((currentIndex - 1 + tabs.size) % tabs.size, 1)
+            ActionRegistry.NEXT_TAB -> if (tabs.size > 1) switchToTabAnimated((currentIndex + 1) % tabs.size, -1)
+            ActionRegistry.BACK -> tab?.webView?.let { if (it.canGoBack()) it.goBack() }
+            ActionRegistry.FORWARD -> tab?.webView?.let { if (it.canGoForward()) it.goForward() }
+            ActionRegistry.CLOSE_TAB -> closeTab(currentIndex)
+            ActionRegistry.CLOSE_ALL_TABS -> {
+                tabs.forEach { runCatching { it.webView.destroy() } }
+                tabs.clear()
+                createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
+            }
+            ActionRegistry.DUPLICATE_TAB -> tab?.url?.let { createTab(it, incognito = tab.isPrivate, switchTo = true) }
+            ActionRegistry.BOOKMARKS -> executeMenuAction("bookmarks")
+            ActionRegistry.HISTORY -> executeMenuAction("history")
+            ActionRegistry.TABS_PANEL -> showTabsSheet()
+            ActionRegistry.DOWNLOADS -> executeMenuAction("downloads")
+            ActionRegistry.SETTINGS -> startActivity(Intent(this, SettingsActivity::class.java))
+            ActionRegistry.FIND_IN_PAGE -> executeMenuAction("find")
+            ActionRegistry.TRANSLATE -> executeMenuAction("translate")
+            ActionRegistry.TTS_READ -> executeMenuAction("tts")
+            ActionRegistry.READER_MODE -> executeMenuAction("reader")
+            ActionRegistry.FOCUS_URL -> openOmnibox()
+            ActionRegistry.SAVE_PAGE -> tab?.let { saveOfflineMht(it) }
+            ActionRegistry.RELOAD -> tab?.webView?.reload()
+            ActionRegistry.VIEW_SOURCE -> executeMenuAction("view_source")
+            ActionRegistry.ADD_BOOKMARK -> executeMenuAction("add_favorite")
+            ActionRegistry.SCROLL_UP -> tab?.webView?.pageUp(false)
+            ActionRegistry.SCROLL_DOWN -> tab?.webView?.pageDown(false)
+            ActionRegistry.SCROLL_TOP -> tab?.webView?.pageUp(true)
+            ActionRegistry.SCROLL_BOTTOM -> tab?.webView?.pageDown(true)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && ActionRegistry.isVolumeScrollEnabled(this)) {
+            val wv = currentTab()?.webView
+            if (wv != null && homeView.visibility != View.VISIBLE) {
+                if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                    wv.pageUp(false)
+                    return true
+                } else if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                    wv.pageDown(false)
+                    return true
+                }
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun showWebViewContextMenu(hit: WebView.HitTestResult): Boolean {
+        val extra = hit.extra.orEmpty()
+        val isLink = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+            hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+        val isImage = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
+            hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+
+        val candidates = buildList {
+            if (isLink) {
+                add("open_bg")
+                add("open_new_tab")
+            }
+            if (isImage) {
+                add("view_image")
+                add("save_image")
+                add("download_image")
+                add("copy_image")
+                add("share_image")
+                add("search_image")
+            }
+            add("image_mode")
+            add("page_info")
+            add("mark_ad")
+            if (isLink) add("copy_link_text")
+            add("select_text")
+            if (isImage) add("scan_qr")
+            if (isLink) add("copy_link")
+            add("share")
+        }
+
+        val visible = candidates
+            .filter { ContextMenuStore.isEnabled(this, it) }
+            .mapNotNull { ContextMenuStore.spec(it) }
+
+        if (visible.isEmpty()) return false
+
+        val labels = visible.map { it.label }.toTypedArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle(extra.take(64).ifBlank { currentTab()?.title.orEmpty() })
+            .setItems(labels) { _, which ->
+                when (visible[which].id) {
+                    "open_bg" -> if (extra.isNotBlank()) createTab(extra, incognito = false, switchTo = false)
+                    "open_new_tab" -> if (extra.isNotBlank()) createTab(extra, incognito = false, switchTo = true)
+                    "view_image" -> if (extra.isNotBlank()) loadInCurrentTab(extra)
+                    "save_image", "download_image" -> if (extra.isNotBlank()) {
+                        BrowserTools.enqueueMediaDownload(this, extra, currentTab()?.url, currentTab()?.webView?.settings?.userAgentString)
+                    }
+                    "copy_link", "copy_image", "copy_link_text" -> if (extra.isNotBlank()) copyText(extra)
+                    "share_image", "share" -> BrowserTools.shareUrl(this, extra.ifBlank { currentTab()?.url.orEmpty() }, currentTab()?.title.orEmpty())
+                    "search_image" -> if (extra.isNotBlank()) createTab("https://lens.google.com/uploadbyurl?url=${Uri.encode(extra)}", incognito = false, switchTo = true)
+                    "image_mode" -> executeMenuAction("toggle_images")
+                    "page_info" -> currentTab()?.url?.let { showSiteSettingsDialog(it) }
+                    "mark_ad" -> executeMenuAction("element_picker")
+                    "select_text" -> Toast.makeText(this, "Selecione o texto na página", Toast.LENGTH_SHORT).show()
+                    "scan_qr" -> executeMenuAction("qr")
+                }
+            }
+            .show()
+        return true
     }
 
     private class TabsAdapter(

@@ -31,7 +31,26 @@
             android:entryValues="@array/ua_preset_values"
             android:defaultValue="android"
             app:useSimpleSummaryProvider="true" />
-    </PreferenceCategory>
+            <Preference
+            android:key="customize_context_menu"
+            android:title="Customize context menu"
+            android:summary="Escolher itens ao segurar links e imagens" />
+        <Preference
+            android:key="open_gestures_screen"
+            android:title="Gestos"
+            android:summary="Gestos, atalhos, função dos botões" />
+        <Preference
+            android:key="download_location"
+            android:title="Local de download"
+            android:summary="/sdcard/Download" />
+        <ListPreference
+            android:key="external_video_player"
+            android:title="Player de vídeo externo"
+            android:entries="@array/external_video_player_names"
+            android:entryValues="@array/external_video_player_values"
+            android:defaultValue="system_share"
+            app:useSimpleSummaryProvider="true" />
+</PreferenceCategory>
 
     <PreferenceCategory android:key="cat_privacy" android:title="Privacidade &amp; Segurança">
         <SwitchPreferenceCompat

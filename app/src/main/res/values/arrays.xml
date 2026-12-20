@@ -28,4 +28,14 @@
         <item>iphone_safari</item>
         <item>custom</item>
     </string-array>
+    <string-array name="external_video_player_names">
+        <item>Compartilhamento do sistema</item>
+        <item>Reprodutor integrado</item>
+        <item>Perguntar sempre</item>
+    </string-array>
+    <string-array name="external_video_player_values">
+        <item>system_share</item>
+        <item>internal</item>
+        <item>ask</item>
+    </string-array>
 </resources>

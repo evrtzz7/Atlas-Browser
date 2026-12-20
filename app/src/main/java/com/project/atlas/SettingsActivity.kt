@@ -161,6 +161,8 @@ class SettingsActivity : AppCompatActivity() {
             HubRow(R.drawable.ic_search, entry.title, entry.category, badge) {
                 when (entry.actionKey) {
                     "open_toolbar" -> startActivity(Intent(this, ToolbarSettingsActivity::class.java))
+                    "open_gestures" -> startActivity(Intent(this, GesturesActivity::class.java))
+                    "open_context_menu" -> startActivity(Intent(this, ContextMenuSettingsActivity::class.java))
                     "open_menu" -> startActivity(Intent(this, MenuCustomizerActivity::class.java))
                     "open_clear_now" -> showClearDataDialog(false)
                     "open_clear_exit" -> showClearDataDialog(true)
@@ -286,6 +288,35 @@ class SettingsActivity : AppCompatActivity() {
     class AtlasPrefsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.preferences, rootKey)
+            findPreference<Preference>("customize_context_menu")?.setOnPreferenceClickListener {
+                startActivity(Intent(requireContext(), ContextMenuSettingsActivity::class.java))
+                true
+            }
+            findPreference<Preference>("open_gestures_screen")?.setOnPreferenceClickListener {
+                startActivity(Intent(requireContext(), GesturesActivity::class.java))
+                true
+            }
+            findPreference<Preference>("download_location")?.let { pref ->
+                pref.summary = AppSettings.downloadLocation(requireContext())
+                pref.setOnPreferenceClickListener {
+                    val ctx = requireContext()
+                    val input = EditText(ctx).apply {
+                        setText(AppSettings.downloadLocation(ctx))
+                        hint = "/sdcard/Download"
+                    }
+                    MaterialAlertDialogBuilder(ctx)
+                        .setTitle("Local de download")
+                        .setView(input)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.ok) { _, _ ->
+                            val path = input.text?.toString()?.trim().orEmpty().ifBlank { "/sdcard/Download" }
+                            AppSettings.setDownloadLocation(ctx, path)
+                            pref.summary = path
+                        }
+                        .show()
+                    true
+                }
+            }
             val keep = arguments?.getString("filter_cat")
             if (keep != null) {
                 listOf("cat_general", "cat_privacy", "cat_advanced").forEach { key ->
