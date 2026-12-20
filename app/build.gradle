@@ -3,19 +3,36 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
-def releaseKeystore = System.getenv('ATLAS_KEYSTORE_PATH')
+def releaseKeystorePath = System.getenv('ATLAS_KEYSTORE_PATH')
+def releaseStorePassword = System.getenv('ATLAS_STORE_PASSWORD')
+def releaseKeyAlias = System.getenv('ATLAS_KEY_ALIAS')
+def releaseKeyPassword = System.getenv('ATLAS_KEY_PASSWORD')
+def releaseKeystoreFile = releaseKeystorePath ? file(releaseKeystorePath) : file('atlas-release.jks')
+
+def hasReleaseSigning = releaseKeystoreFile.exists() &&
+    releaseStorePassword &&
+    releaseKeyAlias &&
+    releaseKeyPassword
+
+if (!hasReleaseSigning) {
+    logger.lifecycle("WARNING: Release signing keystore/secrets not fully configured (expected ATLAS_KEYSTORE_PATH/app/atlas-release.jks, ATLAS_STORE_PASSWORD, ATLAS_KEY_ALIAS, ATLAS_KEY_PASSWORD). Falling back to signingConfigs.debug.")
+}
+
+def computedVersionCode = project.hasProperty('versionCodeOverride')
+    ? project.property('versionCodeOverride').toString().trim().toInteger()
+    : 23
 
 android {
     namespace 'com.project.atlas'
     compileSdk 34
 
     signingConfigs {
-        if (releaseKeystore) {
+        if (hasReleaseSigning) {
             release {
-                storeFile file(releaseKeystore)
-                storePassword System.getenv('ATLAS_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('ATLAS_KEY_ALIAS')
-                keyPassword System.getenv('ATLAS_KEY_PASSWORD')
+                storeFile releaseKeystoreFile
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
             }
         }
     }
@@ -28,7 +45,7 @@ android {
         applicationId "com.project.atlas"
         minSdk 26
         targetSdk 34
-        versionCode 22
+        versionCode computedVersionCode
         versionName "0.3"
     }
 
@@ -36,7 +53,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {

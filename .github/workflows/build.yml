@@ -28,8 +28,42 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Configure release signing keystore
+        id: signing
+        env:
+          ATLAS_KEYSTORE_BASE64: ${{ secrets.ATLAS_KEYSTORE_BASE64 }}
+          ATLAS_STORE_PASSWORD: ${{ secrets.ATLAS_STORE_PASSWORD }}
+          ATLAS_KEY_ALIAS: ${{ secrets.ATLAS_KEY_ALIAS }}
+          ATLAS_KEY_PASSWORD: ${{ secrets.ATLAS_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ATLAS_KEYSTORE_BASE64" ] && [ -n "$ATLAS_STORE_PASSWORD" ] && [ -n "$ATLAS_KEY_ALIAS" ] && [ -n "$ATLAS_KEY_PASSWORD" ]; then
+            printf '%s' "$ATLAS_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > app/atlas-release.jks
+            echo "ATLAS_KEYSTORE_PATH=$PWD/app/atlas-release.jks" >> "$GITHUB_ENV"
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "Release keystore decoded to app/atlas-release.jks."
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing secrets (ATLAS_KEYSTORE_BASE64, ATLAS_STORE_PASSWORD, ATLAS_KEY_ALIAS, ATLAS_KEY_PASSWORD) are not fully configured. Falling back to signingConfigs.debug; generated APKs may not overwrite installs signed with a different key."
+          fi
+
+      - name: Compute versionCode
+        id: version
+        run: |
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 23))
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "Using versionCode=$VERSION_CODE (versionName=0.3)"
+
       - name: Build Release APK
-        run: gradle assembleRelease --stacktrace --no-daemon
+        env:
+          ATLAS_STORE_PASSWORD: ${{ secrets.ATLAS_STORE_PASSWORD }}
+          ATLAS_KEY_ALIAS: ${{ secrets.ATLAS_KEY_ALIAS }}
+          ATLAS_KEY_PASSWORD: ${{ secrets.ATLAS_KEY_PASSWORD }}
+        run: |
+          gradle assembleRelease -PversionCodeOverride="${{ steps.version.outputs.code }}" --stacktrace --no-daemon
+
+      - name: Remove temporary release keystore
+        if: always()
+        run: rm -f app/atlas-release.jks
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
