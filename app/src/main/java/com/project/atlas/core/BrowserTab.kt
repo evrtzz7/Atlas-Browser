@@ -1,0 +1,18 @@
+package com.project.atlas.core
+
+import android.webkit.WebView
+import java.util.UUID
+
+class BrowserTab(
+    val webView: WebView,
+    val isPrivate: Boolean,
+    val usesIsolatedProfile: Boolean = false,
+    val id: String = UUID.randomUUID().toString()
+) {
+    var title: String = "Atlas"
+    var url: String = UrlUtils.HOME_URL
+    var readerMode: Boolean = false
+    var isLoading: Boolean = false
+    @Volatile
+    var host: String = ""
+}

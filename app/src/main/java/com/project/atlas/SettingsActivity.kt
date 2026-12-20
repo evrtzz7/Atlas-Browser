@@ -1,0 +1,496 @@
+package com.project.atlas
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.preference.Preference
+import androidx.preference.PreferenceFragmentCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.project.atlas.adblock.AdBlocker
+import com.project.atlas.adblock.FilterSubscriptionManager
+import com.project.atlas.core.DataCleaner
+import com.project.atlas.core.MenuLayoutStore
+import com.project.atlas.core.SettingsSearchIndex
+import com.project.atlas.data.AppSettings
+import com.project.atlas.data.BackupManager
+import com.project.atlas.data.WebDavConfig
+import com.project.atlas.data.UserScript
+import com.project.atlas.data.UserScriptStore
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlin.concurrent.thread
+
+class SettingsActivity : AppCompatActivity() {
+
+    private lateinit var hubBody: LinearLayout
+    private lateinit var fragmentContainer: FrameLayout
+    private lateinit var titleView: TextView
+    private lateinit var recycler: RecyclerView
+    private lateinit var searchInput: EditText
+
+    data class HubRow(
+        val iconRes: Int,
+        val title: String,
+        val subtitle: String? = null,
+        val badge: String? = null,
+        val onClick: () -> Unit
+    )
+
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        thread {
+            val ok = runCatching {
+                val json = BackupManager.buildBackupJson(this).toString()
+                contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                true
+            }.getOrDefault(false)
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Perfil exportado!" else "Falha ao exportar", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        thread {
+            val msg = runCatching {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                BackupManager.applyBackupJson(this, raw).message
+            }.getOrElse { "Erro: ${it.message}" }
+            runOnUiThread {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_settings_hub)
+
+        hubBody = findViewById(R.id.settingsHubBody)
+        fragmentContainer = findViewById(R.id.settingsFragmentContainer)
+        titleView = findViewById(R.id.settingsTitle)
+        recycler = findViewById(R.id.settingsRecycler)
+        searchInput = findViewById(R.id.settingsSearchInput)
+        recycler.layoutManager = LinearLayoutManager(this)
+
+        findViewById<ImageButton>(R.id.btnBackSettings).setOnClickListener {
+            if (fragmentContainer.visibility == View.VISIBLE) {
+                showHub()
+            } else {
+                finish()
+            }
+        }
+
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString().orEmpty().trim()
+                if (q.isEmpty()) showRootRows() else showSearchResults(q)
+            }
+        })
+
+        showRootRows()
+    }
+
+    private fun showHub() {
+        fragmentContainer.visibility = View.GONE
+        hubBody.visibility = View.VISIBLE
+        titleView.setText(R.string.settings)
+        showRootRows()
+    }
+
+    private fun showPrefs(title: String, filterCategory: String? = null) {
+        hubBody.visibility = View.GONE
+        fragmentContainer.visibility = View.VISIBLE
+        titleView.text = title
+        val frag = AtlasPrefsFragment.newInstance(filterCategory)
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.settingsFragmentContainer, frag)
+            .commit()
+    }
+
+    private fun showRootRows() {
+        val rows = listOf(
+            HubRow(R.drawable.ic_tune, getString(R.string.general), "Busca, início, gestos, agente") {
+                showPrefs(getString(R.string.general), "cat_general")
+            },
+            HubRow(R.drawable.ic_palette, getString(R.string.appearance), "Barras, wallpaper, menu 5x2") {
+                showAppearanceChooser()
+            },
+            HubRow(R.drawable.ic_shield, getString(R.string.privacy), "AdBlock, WebRTC, DNT, HTTPS") {
+                showPrefs(getString(R.string.privacy), "cat_privacy")
+            },
+            HubRow(R.drawable.ic_storage, getString(R.string.data_storage), "Limpar dados, sair, backup JSON") {
+                showDataStorageChooser()
+            },
+            HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Scripts, filtros, WebDAV, imagens") {
+                showPrefs(getString(R.string.advanced), "cat_advanced")
+            },
+            HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser ${BuildConfig.VERSION_NAME}") {
+                showAbout()
+            }
+        )
+        recycler.adapter = RowAdapter(rows)
+    }
+
+    private fun showSearchResults(query: String) {
+        val hits = SettingsSearchIndex.search(query)
+        val rows = hits.map { entry ->
+            val pinnedPage = MenuLayoutStore.pageOfAction(this, entry.id)
+            val badge = pinnedPage?.let { "No menu · pág. $it" }
+            HubRow(R.drawable.ic_search, entry.title, entry.category, badge) {
+                when (entry.actionKey) {
+                    "open_toolbar" -> startActivity(Intent(this, ToolbarSettingsActivity::class.java))
+                    "open_menu" -> startActivity(Intent(this, MenuCustomizerActivity::class.java))
+                    "open_clear_now" -> showClearDataDialog(false)
+                    "open_clear_exit" -> showClearDataDialog(true)
+                    "open_about" -> showAbout()
+                    else -> showPrefs(entry.category, entry.actionKey)
+                }
+            }
+        }
+        recycler.adapter = RowAdapter(rows)
+    }
+
+    private fun showAppearanceChooser() {
+        val opts = arrayOf(
+            "Editor visual da Home (ao vivo)",
+            "Configurações das barras & wallpaper",
+            "Personalizar menu 5×2 (arrastar e soltar)"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.appearance)
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> {
+                        val i = Intent(this, MainActivity::class.java).apply {
+                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            putExtra(MainActivity.EXTRA_OPEN_APPEARANCE_EDITOR, true)
+                        }
+                        startActivity(i)
+                        finish()
+                    }
+                    1 -> startActivity(Intent(this, ToolbarSettingsActivity::class.java))
+                    else -> startActivity(Intent(this, MenuCustomizerActivity::class.java))
+                }
+            }
+            .show()
+    }
+
+    private fun showDataStorageChooser() {
+        val opts = arrayOf(
+            "Limpar dados agora",
+            "Limpar dados ao sair",
+            "Exportar perfil JSON",
+            "Importar perfil JSON"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.data_storage)
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> showClearDataDialog(false)
+                    1 -> showClearDataDialog(true)
+                    2 -> exportBackupLauncher.launch("atlas-backup-${BuildConfig.VERSION_NAME}.json")
+                    3 -> importBackupLauncher.launch(arrayOf("application/json"))
+                }
+            }
+            .show()
+    }
+
+    fun showClearDataDialog(forExit: Boolean) {
+        val savedMask = if (forExit) DataCleaner.exitMask(this) else (DataCleaner.MASK_CACHE or DataCleaner.MASK_HISTORY)
+        val checked = BooleanArray(DataCleaner.MASKS.size) { i -> (savedMask and DataCleaner.MASKS[i]) != 0 }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (forExit) R.string.clear_on_exit else R.string.clear_data)
+            .setMultiChoiceItems(DataCleaner.LABELS, checked) { _, which, isChecked ->
+                checked[which] = isChecked
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                var mask = 0
+                for (i in checked.indices) {
+                    if (checked[i]) mask = mask or DataCleaner.MASKS[i]
+                }
+                if (forExit) {
+                    DataCleaner.setExitMask(this, mask)
+                    Toast.makeText(this, "Preferência ao sair salva", Toast.LENGTH_SHORT).show()
+                } else {
+                    DataCleaner.applyNow(this, mask)
+                    Toast.makeText(this, "Dados selecionados limpos", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
+    }
+
+    private fun showAbout() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Atlas Browser ${BuildConfig.VERSION_NAME}")
+            .setMessage("Navegador Android minimalista e modular baseado em WebView.\n\nRecursos v0.9.3 (gestos + detector de mídia + tela cheia):\n• Tela dedicada Detector de recursos (mp4/m3u8/mp3/webm)\n• Botão flutuante automático do detector quando há mídia\n• Swipe ↑ abre busca e swipe ←/→ troca abas\n• Botão parar (×) / recarregar (↻) e escudo SSL na barra\n• Modo Tela cheia e Add favorito no menu 5×2\n\nBase v0.9.2:\n• Editor visual ao vivo em 5 abas sobre o wallpaper\n• Omnibox translúcida direto sobre a Home\n• Central unificada Favoritos | Histórico | Páginas salvas\n• Contador persistente de AdBlock + MB economizados\n• Barra de abas opcional + Título/URL/Domínio\n• Config. do site em 4 grupos (Conteúdo/Básico/Permissões/Avançado)\n\nBase v0.9:\n• Home com wallpaper full-bleed e monogramas squircle\n• Barra inferior translúcida flutuante ou ancorada\n• Menu paginado 5×2 personalizável\n• AdBlock cosmético + Element Picker + Anti-WebRTC\n• Userscripts com quarentena SHA-256\n• Limpeza granular de 6 categorias com journal ao sair")
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
+
+    fun launchExport() = exportBackupLauncher.launch("atlas-backup-${BuildConfig.VERSION_NAME}.json")
+    fun launchImport() = importBackupLauncher.launch(arrayOf("application/json"))
+
+    private class RowAdapter(private val rows: List<HubRow>) : RecyclerView.Adapter<RowAdapter.VH>() {
+        class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val icon: ImageView = v.findViewById(R.id.rowIcon)
+            val title: TextView = v.findViewById(R.id.rowTitle)
+            val sub: TextView = v.findViewById(R.id.rowSubtitle)
+            val badge: TextView = v.findViewById(R.id.rowBadge)
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_settings_row, parent, false))
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val r = rows[position]
+            holder.icon.setImageResource(r.iconRes)
+            holder.title.text = r.title
+            if (!r.subtitle.isNullOrBlank()) {
+                holder.sub.text = r.subtitle
+                holder.sub.visibility = View.VISIBLE
+            } else {
+                holder.sub.visibility = View.GONE
+            }
+            if (!r.badge.isNullOrBlank()) {
+                holder.badge.text = r.badge
+                holder.badge.visibility = View.VISIBLE
+            } else {
+                holder.badge.visibility = View.GONE
+            }
+            holder.itemView.setOnClickListener { r.onClick() }
+        }
+        override fun getItemCount(): Int = rows.size
+    }
+
+    class AtlasPrefsFragment : PreferenceFragmentCompat() {
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            setPreferencesFromResource(R.xml.preferences, rootKey)
+            val keep = arguments?.getString("filter_cat")
+            if (keep != null) {
+                listOf("cat_general", "cat_privacy", "cat_advanced").forEach { key ->
+                    if (key != keep) findPreference<Preference>(key)?.let { preferenceScreen.removePreference(it) }
+                }
+            }
+
+            findPreference<Preference>("adblock_stats")?.setOnPreferenceClickListener {
+                showAdblockStatsDialog(); true
+            }
+            findPreference<Preference>("adblock_stats")?.let { pref ->
+                val count = AdBlocker.totalBlockedCount(requireContext())
+                val mb = String.format(java.util.Locale.US, "%.1f", AdBlocker.estimatedSavedMb(requireContext()))
+                pref.summary = "$count anúncios bloqueados, $mb MB economizados"
+            }
+            findPreference<Preference>("manage_filters")?.setOnPreferenceClickListener {
+                showFiltersDialog(); true
+            }
+            findPreference<Preference>("manage_scripts")?.setOnPreferenceClickListener {
+                showScriptsDialog(); true
+            }
+            findPreference<Preference>("webdav_sync")?.setOnPreferenceClickListener {
+                showWebdavDialog(); true
+            }
+            findPreference<Preference>("export_backup")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchExport(); true
+            }
+            findPreference<Preference>("import_backup")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchImport(); true
+            }
+        }
+
+        private fun showAdblockStatsDialog() {
+            val ctx = requireContext()
+            val count = AdBlocker.totalBlockedCount(ctx)
+            val mb = String.format(java.util.Locale.US, "%.1f", AdBlocker.estimatedSavedMb(ctx))
+            val rules = AdBlocker.getSnapshotStats().blockedDomains.size
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.adblock_stats_title)
+                .setMessage(
+                    "$count anúncios bloqueados\n" +
+                    "$mb MB economizados (estimado)\n" +
+                    "$rules domínios ativos no bloqueador"
+                )
+                .setNeutralButton("Zerar contador") { _, _ ->
+                    AdBlocker.resetCounters()
+                    findPreference<Preference>("adblock_stats")?.summary = "0 anúncios bloqueados, 0.0 MB economizados"
+                    Toast.makeText(ctx, "Estatísticas zeradas", Toast.LENGTH_SHORT).show()
+                }
+                .setPositiveButton(R.string.ok, null)
+                .show()
+        }
+
+        private fun showFiltersDialog() {
+            val ctx = requireContext()
+            val subs = FilterSubscriptionManager.listSubscriptions(ctx)
+            val items = mutableListOf("+ Adicionar assinatura HTTPS", "Atualizar todas as listas")
+            subs.forEach { items.add("${if (it.enabled) "●" else "○"} ${it.name} (${it.ruleCount} regras)") }
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Listas de filtros")
+                .setItems(items.toTypedArray()) { _, which ->
+                    when (which) {
+                        0 -> {
+                            val input = EditText(ctx).apply { hint = "https://.../easylist.txt" }
+                            MaterialAlertDialogBuilder(ctx)
+                                .setTitle("Nova assinatura HTTPS")
+                                .setView(input)
+                                .setNegativeButton(R.string.cancel, null)
+                                .setPositiveButton("Adicionar") { _, _ ->
+                                    val url = input.text?.toString()?.trim().orEmpty()
+                                    if (url.startsWith("https://")) {
+                                        FilterSubscriptionManager.addCustom(ctx, url.substringAfterLast('/').ifBlank { "Lista" }, url)
+                                        Toast.makeText(ctx, "Assinatura adicionada", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                .show()
+                        }
+                        1 -> thread {
+                            FilterSubscriptionManager.updateAllEnabled(ctx) { res ->
+                                AdBlocker.syncFromPrefs(ctx)
+                                activity?.runOnUiThread {
+                                    Toast.makeText(ctx, "Atualizado: ${res.totalRulesLoaded} regras (${res.succeeded} ok)", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                        else -> {
+                            val sub = subs[which - 2]
+                            FilterSubscriptionManager.setEnabled(ctx, sub.id, !sub.enabled)
+                            AdBlocker.syncFromPrefs(ctx)
+                        }
+                    }
+                }
+                .show()
+        }
+
+        private fun showScriptsDialog() {
+            val ctx = requireContext()
+            val scripts = UserScriptStore.list(ctx)
+            val items = mutableListOf("+ Novo script")
+            scripts.forEach { s ->
+                val state = when {
+                    s.quarantined -> "[QUARENTENA]"
+                    s.enabled -> "[ON]"
+                    else -> "[OFF]"
+                }
+                items.add("$state ${s.name} (${s.matchPattern})")
+            }
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Scripts (Userscripts)")
+                .setItems(items.toTypedArray()) { _, which ->
+                    if (which == 0) {
+                        showAddScriptDialog()
+                    } else {
+                        val s = scripts[which - 1]
+                        if (s.quarantined) {
+                            MaterialAlertDialogBuilder(ctx)
+                                .setTitle("Aprovar script em quarentena?")
+                                .setMessage("Nome: ${s.name}\nEscopo: ${s.matchPattern}\nSHA-256: ${s.sha256}\n\nApenas aprove se confiar no código.")
+                                .setNegativeButton("Excluir") { _, _ -> UserScriptStore.delete(ctx, s.id) }
+                                .setPositiveButton("Aprovar") { _, _ -> UserScriptStore.approve(ctx, s.id) }
+                                .show()
+                        } else {
+                            UserScriptStore.toggle(ctx, s.id, !s.enabled)
+                        }
+                    }
+                }
+                .show()
+        }
+
+        private fun showAddScriptDialog() {
+            val ctx = requireContext()
+            val box = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 24, 48, 12)
+            }
+            val nameIn = EditText(ctx).apply { hint = "Nome do script" }
+            val matchIn = EditText(ctx).apply { hint = "Domínio (ex.: exemplo.com)" }
+            val codeIn = EditText(ctx).apply { hint = "Código JavaScript"; minLines = 4 }
+            box.addView(nameIn); box.addView(matchIn); box.addView(codeIn)
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Adicionar Userscript")
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Salvar") { _, _ ->
+                    val pat = matchIn.text?.toString()?.trim().orEmpty().ifBlank { "*" }
+                    val code = codeIn.text?.toString().orEmpty()
+                    if (code.isBlank()) return@setPositiveButton
+                    val broad = UserScriptStore.isBroadPattern(pat)
+                    UserScriptStore.save(
+                        ctx,
+                        UserScript(
+                            name = nameIn.text?.toString()?.trim().orEmpty().ifBlank { "Script" },
+                            matchPattern = pat,
+                            code = code,
+                            enabled = !broad,
+                            quarantined = broad
+                        )
+                    )
+                    Toast.makeText(
+                        ctx,
+                        if (broad) "Salvo em quarentena (padrão amplo)" else "Script salvo",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .show()
+        }
+
+        private fun showWebdavDialog() {
+            val ctx = requireContext()
+            val box = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 24, 48, 12)
+            }
+            val urlIn = EditText(ctx).apply { hint = "https://servidor/atlas.json"; setText(AppSettings.webdavUrl(ctx)) }
+            val userIn = EditText(ctx).apply { hint = "Usuário"; setText(AppSettings.webdavUser(ctx)) }
+            val passIn = EditText(ctx).apply { hint = "Senha / Token" }
+            box.addView(urlIn); box.addView(userIn); box.addView(passIn)
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Sincronização WebDAV")
+                .setView(box)
+                .setNeutralButton("Baixar") { _, _ ->
+                    val u = urlIn.text.toString().trim()
+                    val usr = userIn.text.toString().trim()
+                    val pwd = passIn.text.toString()
+                    AppSettings.saveWebdavMeta(ctx, u, usr)
+                    BackupManager.webDavDownloadAsync(ctx, WebDavConfig(u, usr, pwd)) { res ->
+                        activity?.runOnUiThread { Toast.makeText(ctx, res.message, Toast.LENGTH_LONG).show() }
+                    }
+                }
+                .setPositiveButton("Enviar") { _, _ ->
+                    val u = urlIn.text.toString().trim()
+                    val usr = userIn.text.toString().trim()
+                    val pwd = passIn.text.toString()
+                    AppSettings.saveWebdavMeta(ctx, u, usr)
+                    BackupManager.webDavUploadAsync(ctx, WebDavConfig(u, usr, pwd)) { res ->
+                        activity?.runOnUiThread { Toast.makeText(ctx, res.message, Toast.LENGTH_LONG).show() }
+                    }
+                }
+                .show()
+        }
+
+        companion object {
+            fun newInstance(filterCat: String?): AtlasPrefsFragment = AtlasPrefsFragment().apply {
+                arguments = Bundle().apply { if (filterCat != null) putString("filter_cat", filterCat) }
+            }
+        }
+    }
+}

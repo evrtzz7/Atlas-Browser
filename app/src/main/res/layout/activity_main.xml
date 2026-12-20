@@ -135,8 +135,7 @@
             android:paddingEnd="8dp"
             android:text="1.0x"
             android:textColor="@color/accent"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnTtsToggle"
@@ -148,8 +147,7 @@
             android:paddingEnd="8dp"
             android:text="Pausar"
             android:textColor="@color/text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <ImageButton
             android:id="@+id/btnTtsClose"
@@ -170,6 +168,21 @@
         android:elevation="16dp"
         android:focusable="true"
         android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/omniboxSuggestions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:layout_marginStart="12dp"
+            android:layout_marginEnd="12dp"
+            android:layout_marginBottom="70dp"
+            android:background="@drawable/bg_search_pill"
+            android:elevation="8dp"
+            android:orientation="vertical"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/omniboxCard"
@@ -253,8 +266,7 @@
                 android:layout_weight="1"
                 android:text="@string/appearance"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textSize="15sp" />
 
             <TextView
                 android:id="@+id/btnCloseAppearanceEditor"
@@ -266,8 +278,7 @@
                 android:paddingEnd="12dp"
                 android:text="@string/done"
                 android:textColor="@color/accent"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textSize="13sp" />
         </LinearLayout>
 
         <HorizontalScrollView
@@ -339,7 +350,6 @@
         android:text="Recursos"
         android:textColor="@color/accent"
         android:textSize="12sp"
-        android:textStyle="bold"
         android:visibility="gone" />
 
     <!-- Subtle exit button for Fullscreen mode -->

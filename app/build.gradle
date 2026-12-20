@@ -3,12 +3,29 @@ plugins {
     id 'org.jetbrains.kotlin.android'
 }
 
+def releaseKeystore = System.getenv('ATLAS_KEYSTORE_PATH')
+
 android {
-    namespace 'com.exemplo.atlas'
+    namespace 'com.project.atlas'
     compileSdk 34
 
+    signingConfigs {
+        if (releaseKeystore) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword System.getenv('ATLAS_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ATLAS_KEY_ALIAS')
+                keyPassword System.getenv('ATLAS_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
     defaultConfig {
-        applicationId "com.exemplo.atlas"
+        applicationId "com.project.atlas"
         minSdk 26
         targetSdk 34
         versionCode 11
@@ -19,7 +36,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            signingConfig signingConfigs.debug
+            signingConfig releaseKeystore ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {

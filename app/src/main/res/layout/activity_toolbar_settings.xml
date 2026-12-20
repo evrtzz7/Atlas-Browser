@@ -41,7 +41,7 @@
             android:orientation="vertical"
             android:padding="16dp">
 
-            <com.exemplo.atlas.ui.ToolbarPreviewView
+            <com.project.atlas.ui.ToolbarPreviewView
                 android:id="@+id/toolbarPreview"
                 android:layout_width="match_parent"
                 android:layout_height="190dp"
