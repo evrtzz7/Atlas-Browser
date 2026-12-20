@@ -5,6 +5,7 @@ import android.net.Uri
 import android.webkit.WebView
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.UUID
 
 data class UserScript(
@@ -12,7 +13,9 @@ data class UserScript(
     val name: String,
     val matchPattern: String,
     val code: String,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val sha256: String = "",
+    val quarantined: Boolean = false
 )
 
 object UserScriptStore {
@@ -20,25 +23,62 @@ object UserScriptStore {
     private const val KEY_SCRIPTS = "scripts_json"
     private const val MAX_SCRIPT_CHARS = 100_000
 
+    private val SENSITIVE_SUFFIXES = listOf(
+        "gov.br", "caixa.gov.br", "bb.com.br", "itau.com.br", "bradesco.com.br",
+        "santander.com.br", "nubank.com.br", "inter.co", "accounts.google.com", "login.microsoftonline.com"
+    )
+
     private var cache: MutableList<UserScript>? = null
 
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
+    fun hashCode(code: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val bytes = md.digest(code.toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }.take(16)
+    }
+
+    fun isBroadPattern(pattern: String): Boolean {
+        val p = pattern.trim()
+        return p == "*" || p == "<all_urls>" || p == "*://*/*"
+    }
+
+    fun isSensitiveHost(host: String): Boolean {
+        val h = host.lowercase()
+        return SENSITIVE_SUFFIXES.any { h == it || h.endsWith(".$it") }
+    }
+
     @Synchronized
     fun list(ctx: Context): List<UserScript> = load(ctx).toList()
 
     @Synchronized
-    fun save(ctx: Context, script: UserScript) {
+    fun save(ctx: Context, script: UserScript, fromSyncOrImport: Boolean = false) {
         val list = load(ctx)
+        val cleanCode = script.code.take(MAX_SCRIPT_CHARS)
+        val hash = hashCode(cleanCode)
+        val idx = list.indexOfFirst { it.id == script.id }
+        val changed = idx >= 0 && list[idx].sha256 != hash
+        val shouldQuarantine = fromSyncOrImport && (idx < 0 || changed)
         val sanitized = script.copy(
             name = script.name.trim().ifBlank { "Script" },
             matchPattern = script.matchPattern.trim().ifBlank { "*" },
-            code = script.code.take(MAX_SCRIPT_CHARS)
+            code = cleanCode,
+            sha256 = hash,
+            quarantined = if (shouldQuarantine) true else script.quarantined
         )
-        val idx = list.indexOfFirst { it.id == sanitized.id }
         if (idx >= 0) list[idx] = sanitized else list.add(0, sanitized)
         persist(ctx, list)
+    }
+
+    @Synchronized
+    fun approve(ctx: Context, id: String) {
+        val list = load(ctx)
+        val idx = list.indexOfFirst { it.id == id }
+        if (idx >= 0) {
+            list[idx] = list[idx].copy(quarantined = false, enabled = true, sha256 = hashCode(list[idx].code))
+            persist(ctx, list)
+        }
     }
 
     @Synchronized
@@ -61,8 +101,10 @@ object UserScriptStore {
         val raw = url?.trim().orEmpty()
         if (!raw.startsWith("http://") && !raw.startsWith("https://")) return emptyList()
         val host = Uri.parse(raw).host?.lowercase().orEmpty()
-        if (host.isEmpty()) return emptyList()
-        return list(ctx).filter { it.enabled && it.code.isNotBlank() && matchesAny(raw, host, it.matchPattern) }
+        if (host.isEmpty() || isSensitiveHost(host)) return emptyList()
+        return list(ctx).filter {
+            it.enabled && !it.quarantined && it.code.isNotBlank() && matchesAny(raw, host, it.matchPattern)
+        }
     }
 
     fun injectMatching(ctx: Context, webView: WebView, url: String?, jsEnabled: Boolean) {
@@ -83,6 +125,7 @@ object UserScriptStore {
                 put("matchPattern", s.matchPattern)
                 put("code", s.code)
                 put("enabled", s.enabled)
+                put("sha256", s.sha256.ifEmpty { hashCode(s.code) })
             })
         }
         return arr
@@ -90,24 +133,25 @@ object UserScriptStore {
 
     @Synchronized
     fun importJson(ctx: Context, arr: JSONArray): Int {
-        val out = mutableListOf<UserScript>()
         var count = 0
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val code = o.optString("code", "").take(MAX_SCRIPT_CHARS)
             if (code.isBlank()) continue
-            out.add(
+            save(
+                ctx,
                 UserScript(
                     id = o.optString("id", "").ifBlank { UUID.randomUUID().toString() },
                     name = o.optString("name", "Script").ifBlank { "Script" },
                     matchPattern = o.optString("matchPattern", "*").ifBlank { "*" },
                     code = code,
-                    enabled = o.optBoolean("enabled", true)
-                )
+                    enabled = false,
+                    quarantined = true
+                ),
+                fromSyncOrImport = true
             )
             count++
         }
-        persist(ctx, out)
         return count
     }
 
@@ -153,7 +197,9 @@ object UserScriptStore {
                     name = o.optString("name", "Script"),
                     matchPattern = o.optString("matchPattern", "*"),
                     code = code,
-                    enabled = o.optBoolean("enabled", true)
+                    enabled = o.optBoolean("enabled", true),
+                    sha256 = o.optString("sha256", hashCode(code)),
+                    quarantined = o.optBoolean("quarantined", false)
                 )
             )
         }
@@ -171,6 +217,8 @@ object UserScriptStore {
                 put("matchPattern", s.matchPattern)
                 put("code", s.code)
                 put("enabled", s.enabled)
+                put("sha256", s.sha256)
+                put("quarantined", s.quarantined)
             })
         }
         prefs(ctx).edit().putString(KEY_SCRIPTS, arr.toString()).apply()

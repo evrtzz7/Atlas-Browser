@@ -1,39 +1,29 @@
-# WebView / Chromium Support Lib Boundary Interfaces & WebKit internals
--keep class org.chromium.support_lib_boundary.** { *; }
+-keepattributes *Annotation*,JavascriptInterface,InnerClasses,EnclosingMethod,Signature
+-keep class kotlin.Metadata { *; }
+
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
 -keep class androidx.webkit.** { *; }
--dontwarn org.chromium.support_lib_boundary.**
 -dontwarn androidx.webkit.**
+-keep class org.chromium.support_lib_boundary.** { *; }
+-dontwarn org.chromium.support_lib_boundary.**
 
-# Entry-point Activities & PreferenceFragmentCompat
--keep public class com.exemplo.atlas.MainActivity
--keep public class com.exemplo.atlas.SettingsActivity
--keep class com.exemplo.atlas.SettingsFragment { *; }
+-keep class androidx.viewpager2.** { *; }
 
-# Preference inflation constructors (1/2/3/4 args)
--keepclassmembers class * extends androidx.preference.Preference {
+-keep public class * extends androidx.preference.Preference {
     public <init>(android.content.Context);
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
     public <init>(android.content.Context, android.util.AttributeSet, int, int);
 }
 
-# Enum values() / valueOf() safety
--keepclassmembers enum com.exemplo.atlas.core.UserAgentPreset {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
--keepclassmembers enum com.exemplo.atlas.data.DownloadStatus {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
+-keep public class * extends androidx.preference.PreferenceFragmentCompat {
+    public <init>();
 }
 
-# Kotlin metadata and reflection safety
--keep class kotlin.Metadata { *; }
--dontwarn kotlin.**
-
-# Preserve attributes needed by Android/Material/WebKit/Kotlin
--keepattributes JavascriptInterface, *Annotation*, Signature, InnerClasses, EnclosingMethod, SourceFile, LineNumberTable
--renamesourcefileattribute SourceFile
--keepclassmembers class * {
-    @android.webkit.JavascriptInterface <methods>;
+-keep class com.exemplo.atlas.ui.** {
+    public <init>(android.content.Context, android.util.AttributeSet);
+    public <init>(android.content.Context, android.util.AttributeSet, int);
 }

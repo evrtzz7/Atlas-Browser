@@ -3,6 +3,7 @@ package com.exemplo.atlas.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.exemplo.atlas.core.UrlUtils
+import org.json.JSONArray
 import org.json.JSONObject
 
 data class SiteSettings(
@@ -12,11 +13,13 @@ data class SiteSettings(
     val desktopMode: Boolean? = null,
     val darkMode: Boolean? = null,
     val webrtcDisabled: Boolean? = null,
-    val thirdPartyCookies: Boolean? = null
+    val thirdPartyCookies: Boolean? = null,
+    val cosmeticRules: List<String> = emptyList()
 ) {
     fun isEmpty(): Boolean =
         jsEnabled == null && adBlockEnabled == null && desktopMode == null &&
-            darkMode == null && webrtcDisabled == null && thirdPartyCookies == null
+            darkMode == null && webrtcDisabled == null && thirdPartyCookies == null &&
+            cosmeticRules.isEmpty()
 }
 
 data class ResolvedSiteSettings(
@@ -26,7 +29,9 @@ data class ResolvedSiteSettings(
     val desktopMode: Boolean,
     val darkMode: Boolean,
     val webrtcDisabled: Boolean,
-    val thirdPartyCookies: Boolean
+    val thirdPartyCookies: Boolean,
+    val cosmeticRules: List<String>,
+    val relaxedThisSession: Boolean
 )
 
 object SiteSettingsStore {
@@ -34,13 +39,29 @@ object SiteSettingsStore {
     private const val KEY_MAP = "overrides"
 
     private var cache: MutableMap<String, SiteSettings>? = null
+    private val sessionRelaxedHosts = mutableSetOf<String>()
 
     private fun prefs(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
     @Synchronized
-    fun invalidateCache() {
-        cache = null
+    fun relaxForSession(hostOrUrl: String?) {
+        UrlUtils.normalizeHost(hostOrUrl)?.let { sessionRelaxedHosts.add(it) }
+    }
+
+    @Synchronized
+    fun isRelaxedForSession(hostOrUrl: String?): Boolean {
+        val h = UrlUtils.normalizeHost(hostOrUrl) ?: return false
+        return sessionRelaxedHosts.contains(h)
+    }
+
+    @Synchronized
+    fun addCosmeticRule(ctx: Context, hostOrUrl: String?, selector: String) {
+        val clean = selector.trim()
+        if (clean.isEmpty() || clean.length > 180) return
+        update(ctx, hostOrUrl) { s ->
+            if (s.cosmeticRules.contains(clean)) s else s.copy(cosmeticRules = s.cosmeticRules + clean)
+        }
     }
 
     @Synchronized
@@ -55,6 +76,14 @@ object SiteSettingsStore {
                 val rawKey = keys.next()
                 val host = UrlUtils.normalizeHost(rawKey) ?: continue
                 val obj = root.optJSONObject(rawKey) ?: continue
+                val rules = mutableListOf<String>()
+                val arr = obj.optJSONArray("cosmetic")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val r = arr.optString(i)
+                        if (r.isNotBlank()) rules.add(r)
+                    }
+                }
                 val s = SiteSettings(
                     host = host,
                     jsEnabled = obj.optNullableBoolean("js"),
@@ -62,7 +91,8 @@ object SiteSettingsStore {
                     desktopMode = obj.optNullableBoolean("desktop"),
                     darkMode = obj.optNullableBoolean("dark"),
                     webrtcDisabled = obj.optNullableBoolean("webrtc_off"),
-                    thirdPartyCookies = obj.optNullableBoolean("cookies_3p")
+                    thirdPartyCookies = obj.optNullableBoolean("cookies_3p"),
+                    cosmeticRules = rules
                 )
                 if (!s.isEmpty()) map[host] = s
             }
@@ -82,6 +112,9 @@ object SiteSettingsStore {
                 s.darkMode?.let { put("dark", it) }
                 s.webrtcDisabled?.let { put("webrtc_off", it) }
                 s.thirdPartyCookies?.let { put("cookies_3p", it) }
+                if (s.cosmeticRules.isNotEmpty()) {
+                    put("cosmetic", JSONArray(s.cosmeticRules))
+                }
             })
         }
         prefs(ctx).edit().putString(KEY_MAP, root.toString()).apply()
@@ -106,14 +139,17 @@ object SiteSettingsStore {
     fun resolve(ctx: Context, hostOrUrl: String?): ResolvedSiteSettings {
         val host = UrlUtils.normalizeHost(hostOrUrl).orEmpty()
         val o = if (host.isNotEmpty()) get(ctx, host) else null
+        val relaxed = host.isNotEmpty() && sessionRelaxedHosts.contains(host)
         return ResolvedSiteSettings(
             host = host,
             jsEnabled = o?.jsEnabled ?: AppSettings.jsEnabled(ctx),
-            adBlockEnabled = o?.adBlockEnabled ?: AppSettings.blockAds(ctx),
+            adBlockEnabled = if (relaxed) false else (o?.adBlockEnabled ?: AppSettings.blockAds(ctx)),
             desktopMode = o?.desktopMode ?: AppSettings.desktopMode(ctx),
             darkMode = o?.darkMode ?: AppSettings.algorithmicDark(ctx),
-            webrtcDisabled = o?.webrtcDisabled ?: AppSettings.webrtcBlock(ctx),
-            thirdPartyCookies = o?.thirdPartyCookies ?: AppSettings.thirdPartyCookies(ctx)
+            webrtcDisabled = if (relaxed) false else (o?.webrtcDisabled ?: AppSettings.webrtcBlock(ctx)),
+            thirdPartyCookies = o?.thirdPartyCookies ?: AppSettings.thirdPartyCookies(ctx),
+            cosmeticRules = if (relaxed) emptyList() else (o?.cosmeticRules ?: emptyList()),
+            relaxedThisSession = relaxed
         )
     }
 

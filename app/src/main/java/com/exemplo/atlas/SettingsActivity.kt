@@ -1,254 +1,458 @@
 package com.exemplo.atlas
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.text.InputType
-import android.webkit.CookieManager
-import android.webkit.WebStorage
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.exemplo.atlas.adblock.AdBlocker
 import com.exemplo.atlas.adblock.FilterSubscriptionManager
+import com.exemplo.atlas.core.DataCleaner
+import com.exemplo.atlas.core.MenuLayoutStore
+import com.exemplo.atlas.core.SettingsSearchIndex
 import com.exemplo.atlas.data.AppSettings
 import com.exemplo.atlas.data.BackupManager
-import com.exemplo.atlas.data.Store
 import com.exemplo.atlas.data.UserScript
 import com.exemplo.atlas.data.UserScriptStore
-import com.exemplo.atlas.data.WebDavConfig
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import kotlin.concurrent.thread
 
 class SettingsActivity : AppCompatActivity() {
+
+    private lateinit var hubBody: LinearLayout
+    private lateinit var fragmentContainer: FrameLayout
+    private lateinit var titleView: TextView
+    private lateinit var recycler: RecyclerView
+    private lateinit var searchInput: EditText
+
+    data class HubRow(
+        val iconRes: Int,
+        val title: String,
+        val subtitle: String? = null,
+        val badge: String? = null,
+        val onClick: () -> Unit
+    )
+
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        thread {
+            val ok = runCatching {
+                val json = BackupManager.buildBackupJson(this)
+                contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                true
+            }.getOrDefault(false)
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Perfil exportado!" else "Falha ao exportar", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        thread {
+            val msg = runCatching {
+                val raw = contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                BackupManager.restoreBackupJson(this, raw)
+            }.getOrElse { "Erro: ${it.message}" }
+            runOnUiThread {
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        if (savedInstanceState == null) {
-            supportFragmentManager.beginTransaction()
-                .replace(android.R.id.content, SettingsFragment())
-                .commit()
-        }
-    }
+        setContentView(R.layout.activity_settings_hub)
 
-    override fun onSupportNavigateUp(): Boolean {
-        finish()
-        return true
-    }
-}
+        hubBody = findViewById(R.id.settingsHubBody)
+        fragmentContainer = findViewById(R.id.settingsFragmentContainer)
+        titleView = findViewById(R.id.settingsTitle)
+        recycler = findViewById(R.id.settingsRecycler)
+        searchInput = findViewById(R.id.settingsSearchInput)
+        recycler.layoutManager = LinearLayoutManager(this)
 
-class SettingsFragment : PreferenceFragmentCompat() {
-
-    private val exportBackupLauncher =
-        registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-            val target = uri ?: return@registerForActivityResult
-            BackupManager.exportToUriAsync(requireContext(), target) { res ->
-                Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+        findViewById<ImageButton>(R.id.btnBackSettings).setOnClickListener {
+            if (fragmentContainer.visibility == View.VISIBLE) {
+                showHub()
+            } else {
+                finish()
             }
         }
 
-    private val importBackupLauncher =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            val source = uri ?: return@registerForActivityResult
-            BackupManager.importFromUriAsync(requireContext(), source) { res ->
-                Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+        searchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val q = s?.toString().orEmpty().trim()
+                if (q.isEmpty()) showRootRows() else showSearchResults(q)
             }
-        }
+        })
 
-    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
-        setPreferencesFromResource(R.xml.preferences, rootKey)
-
-        findPreference<Preference>("clear_data")?.setOnPreferenceClickListener {
-            clearBrowsingData()
-            true
-        }
-        findPreference<Preference>("manage_filter_subs")?.setOnPreferenceClickListener {
-            showFilterSubscriptionsDialog()
-            true
-        }
-        findPreference<Preference>("manage_userscripts")?.setOnPreferenceClickListener {
-            showUserScriptsDialog()
-            true
-        }
-        findPreference<Preference>("backup_export")?.setOnPreferenceClickListener {
-            exportBackupLauncher.launch("atlas-backup.json")
-            true
-        }
-        findPreference<Preference>("backup_import")?.setOnPreferenceClickListener {
-            importBackupLauncher.launch(arrayOf("application/json", "*/*"))
-            true
-        }
-        findPreference<Preference>("webdav_sync")?.setOnPreferenceClickListener {
-            showWebDavDialog()
-            true
-        }
+        showRootRows()
     }
 
-    private fun clearBrowsingData() {
-        val ctx = requireContext()
-        runCatching {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-            WebStorage.getInstance().deleteAllData()
-        }
-        AppSettings.requestCacheClear(ctx)
-        Store.clearHistory(ctx)
-        AdBlocker.resetCounters()
-        Toast.makeText(ctx, R.string.data_cleared, Toast.LENGTH_SHORT).show()
+    private fun showHub() {
+        fragmentContainer.visibility = View.GONE
+        hubBody.visibility = View.VISIBLE
+        titleView.setText(R.string.settings)
+        showRootRows()
     }
 
-    private fun showFilterSubscriptionsDialog() {
-        val ctx = requireContext()
-        val subs = FilterSubscriptionManager.listSubscriptions(ctx)
-        val labels = subs.map {
-            val status = if (it.enabled) "ON" else "OFF"
-            "[$status] ${it.name} (${it.ruleCount} regras)"
-        }.toTypedArray()
+    private fun showPrefs(title: String, filterCategory: String? = null) {
+        hubBody.visibility = View.GONE
+        fragmentContainer.visibility = View.VISIBLE
+        titleView.text = title
+        val frag = AtlasPrefsFragment.newInstance(filterCategory)
+        supportFragmentManager.beginTransaction()
+            .replace(R.id.settingsFragmentContainer, frag)
+            .commit()
+    }
 
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.pref_filter_subs)
-            .setItems(labels) { _, idx ->
-                val sub = subs[idx]
-                FilterSubscriptionManager.setEnabled(ctx, sub.id, !sub.enabled)
-                Toast.makeText(ctx, "${sub.name}: ${if (!sub.enabled) "Ativada" else "Desativada"}", Toast.LENGTH_SHORT).show()
+    private fun showRootRows() {
+        val rows = listOf(
+            HubRow(R.drawable.ic_tune, getString(R.string.general), "Busca, início, gestos, agente") {
+                showPrefs(getString(R.string.general), "cat_general")
+            },
+            HubRow(R.drawable.ic_palette, getString(R.string.appearance), "Barras, wallpaper, menu 5x2") {
+                showAppearanceChooser()
+            },
+            HubRow(R.drawable.ic_shield, getString(R.string.privacy), "AdBlock, WebRTC, DNT, HTTPS") {
+                showPrefs(getString(R.string.privacy), "cat_privacy")
+            },
+            HubRow(R.drawable.ic_storage, getString(R.string.data_storage), "Limpar dados, sair, backup JSON") {
+                showDataStorageChooser()
+            },
+            HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Scripts, filtros, WebDAV, imagens") {
+                showPrefs(getString(R.string.advanced), "cat_advanced")
+            },
+            HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser 0.9") {
+                showAbout()
             }
-            .setPositiveButton("Atualizar listas") { _, _ ->
-                Toast.makeText(ctx, "Atualizando filtros...", Toast.LENGTH_SHORT).show()
-                FilterSubscriptionManager.updateAllEnabled(ctx) { res ->
-                    Toast.makeText(context, "OK: ${res.succeeded}, Falhas: ${res.failed} (${res.totalRulesLoaded} regras)", Toast.LENGTH_LONG).show()
+        )
+        recycler.adapter = RowAdapter(rows)
+    }
+
+    private fun showSearchResults(query: String) {
+        val hits = SettingsSearchIndex.search(query)
+        val rows = hits.map { entry ->
+            val pinnedPage = MenuLayoutStore.pageOfAction(this, entry.id)
+            val badge = pinnedPage?.let { "No menu · pág. $it" }
+            HubRow(R.drawable.ic_search, entry.title, entry.category, badge) {
+                when (entry.actionKey) {
+                    "open_toolbar" -> startActivity(Intent(this, ToolbarSettingsActivity::class.java))
+                    "open_menu" -> startActivity(Intent(this, MenuCustomizerActivity::class.java))
+                    "open_clear_now" -> showClearDataDialog(false)
+                    "open_clear_exit" -> showClearDataDialog(true)
+                    "open_about" -> showAbout()
+                    else -> showPrefs(entry.category, entry.actionKey)
                 }
             }
-            .setNeutralButton("Adicionar URL") { _, _ -> showAddFilterDialog() }
-            .setNegativeButton(R.string.close, null)
+        }
+        recycler.adapter = RowAdapter(rows)
+    }
+
+    private fun showAppearanceChooser() {
+        val opts = arrayOf(
+            "Configurações das barras & wallpaper",
+            "Personalizar menu 5×2 (arrastar e soltar)"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.appearance)
+            .setItems(opts) { _, which ->
+                if (which == 0) startActivity(Intent(this, ToolbarSettingsActivity::class.java))
+                else startActivity(Intent(this, MenuCustomizerActivity::class.java))
+            }
             .show()
     }
 
-    private fun showAddFilterDialog() {
-        val ctx = requireContext()
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
-        }
-        val nameEt = EditText(ctx).apply { hint = "Nome (ex: AdGuard)" }
-        val urlEt = EditText(ctx).apply {
-            hint = "https://.../lista.txt"
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
-        }
-        box.addView(nameEt)
-        box.addView(urlEt)
+    private fun showDataStorageChooser() {
+        val opts = arrayOf(
+            "Limpar dados agora",
+            "Limpar dados ao sair",
+            "Exportar perfil JSON",
+            "Importar perfil JSON"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.data_storage)
+            .setItems(opts) { _, which ->
+                when (which) {
+                    0 -> showClearDataDialog(false)
+                    1 -> showClearDataDialog(true)
+                    2 -> exportBackupLauncher.launch("atlas-backup-0.9.json")
+                    3 -> importBackupLauncher.launch(arrayOf("application/json"))
+                }
+            }
+            .show()
+    }
 
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle("Adicionar assinatura")
-            .setView(box)
-            .setPositiveButton(R.string.save) { _, _ ->
-                val sub = FilterSubscriptionManager.addCustom(ctx, nameEt.text.toString(), urlEt.text.toString())
-                Toast.makeText(ctx, if (sub != null) "Lista adicionada" else "URL HTTPS invalida ou duplicada", Toast.LENGTH_SHORT).show()
+    fun showClearDataDialog(forExit: Boolean) {
+        val savedMask = if (forExit) DataCleaner.exitMask(this) else (DataCleaner.MASK_CACHE or DataCleaner.MASK_HISTORY)
+        val checked = BooleanArray(DataCleaner.MASKS.size) { i -> (savedMask and DataCleaner.MASKS[i]) != 0 }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (forExit) R.string.clear_on_exit else R.string.clear_data)
+            .setMultiChoiceItems(DataCleaner.LABELS, checked) { _, which, isChecked ->
+                checked[which] = isChecked
             }
             .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                var mask = 0
+                for (i in checked.indices) {
+                    if (checked[i]) mask = mask or DataCleaner.MASKS[i]
+                }
+                if (forExit) {
+                    DataCleaner.setExitMask(this, mask)
+                    Toast.makeText(this, "Preferência ao sair salva", Toast.LENGTH_SHORT).show()
+                } else {
+                    DataCleaner.applyNow(this, mask)
+                    Toast.makeText(this, "Dados selecionados limpos", Toast.LENGTH_SHORT).show()
+                }
+            }
             .show()
     }
 
-    private fun showUserScriptsDialog() {
-        val ctx = requireContext()
-        val scripts = UserScriptStore.list(ctx)
-        val labels = if (scripts.isEmpty()) arrayOf(getString(R.string.no_scripts)) else scripts.map {
-            "[${if (it.enabled) "ON" else "OFF"}] ${it.name} (${it.matchPattern})"
-        }.toTypedArray()
+    private fun showAbout() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Atlas Browser 0.9")
+            .setMessage("Navegador Android minimalista e modular baseado em WebView.\n\nRecursos v0.9:\n• Home com wallpaper full-bleed e monogramas squircle\n• Barra inferior translúcida flutuante ou ancorada\n• Menu paginado 5×2 personalizável\n• AdBlock cosmético + Element Picker + Anti-WebRTC\n• Userscripts com quarentena SHA-256\n• Limpeza granular de 6 categorias com journal ao sair")
+            .setPositiveButton(R.string.ok, null)
+            .show()
+    }
 
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.pref_userscripts)
-            .setItems(labels) { _, idx ->
-                if (scripts.isEmpty()) return@setItems
-                val s = scripts[idx]
-                MaterialAlertDialogBuilder(ctx)
-                    .setTitle(s.name)
-                    .setItems(arrayOf(if (s.enabled) "Desativar" else "Ativar", "Editar", "Excluir")) { _, action ->
-                        when (action) {
-                            0 -> UserScriptStore.toggle(ctx, s.id, !s.enabled)
-                            1 -> showEditScriptDialog(s)
-                            2 -> UserScriptStore.delete(ctx, s.id)
+    fun launchExport() = exportBackupLauncher.launch("atlas-backup-0.9.json")
+    fun launchImport() = importBackupLauncher.launch(arrayOf("application/json"))
+
+    private class RowAdapter(private val rows: List<HubRow>) : RecyclerView.Adapter<RowAdapter.VH>() {
+        class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val icon: ImageView = v.findViewById(R.id.rowIcon)
+            val title: TextView = v.findViewById(R.id.rowTitle)
+            val sub: TextView = v.findViewById(R.id.rowSubtitle)
+            val badge: TextView = v.findViewById(R.id.rowBadge)
+        }
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
+            VH(LayoutInflater.from(parent.context).inflate(R.layout.item_settings_row, parent, false))
+        override fun onBindViewHolder(holder: VH, position: Int) {
+            val r = rows[position]
+            holder.icon.setImageResource(r.iconRes)
+            holder.title.text = r.title
+            if (!r.subtitle.isNullOrBlank()) {
+                holder.sub.text = r.subtitle
+                holder.sub.visibility = View.VISIBLE
+            } else {
+                holder.sub.visibility = View.GONE
+            }
+            if (!r.badge.isNullOrBlank()) {
+                holder.badge.text = r.badge
+                holder.badge.visibility = View.VISIBLE
+            } else {
+                holder.badge.visibility = View.GONE
+            }
+            holder.itemView.setOnClickListener { r.onClick() }
+        }
+        override fun getItemCount(): Int = rows.size
+    }
+
+    class AtlasPrefsFragment : PreferenceFragmentCompat() {
+        override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+            setPreferencesFromResource(R.xml.preferences, rootKey)
+            val keep = arguments?.getString("filter_cat")
+            if (keep != null) {
+                listOf("cat_general", "cat_privacy", "cat_advanced").forEach { key ->
+                    if (key != keep) findPreference<Preference>(key)?.let { preferenceScreen.removePreference(it) }
+                }
+            }
+
+            findPreference<Preference>("manage_filters")?.setOnPreferenceClickListener {
+                showFiltersDialog(); true
+            }
+            findPreference<Preference>("manage_scripts")?.setOnPreferenceClickListener {
+                showScriptsDialog(); true
+            }
+            findPreference<Preference>("webdav_sync")?.setOnPreferenceClickListener {
+                showWebdavDialog(); true
+            }
+            findPreference<Preference>("export_backup")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchExport(); true
+            }
+            findPreference<Preference>("import_backup")?.setOnPreferenceClickListener {
+                (activity as? SettingsActivity)?.launchImport(); true
+            }
+        }
+
+        private fun showFiltersDialog() {
+            val ctx = requireContext()
+            val subs = FilterSubscriptionManager.list(ctx)
+            val items = mutableListOf("+ Adicionar assinatura HTTPS", "Atualizar todas as listas")
+            subs.forEach { items.add("${if (it.enabled) "●" else "○"} ${it.name} (${it.ruleCount} regras)") }
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Listas de filtros")
+                .setItems(items.toTypedArray()) { _, which ->
+                    when (which) {
+                        0 -> {
+                            val input = EditText(ctx).apply { hint = "https://.../easylist.txt" }
+                            MaterialAlertDialogBuilder(ctx)
+                                .setTitle("Nova assinatura HTTPS")
+                                .setView(input)
+                                .setNegativeButton(R.string.cancel, null)
+                                .setPositiveButton("Adicionar") { _, _ ->
+                                    val url = input.text?.toString()?.trim().orEmpty()
+                                    if (url.startsWith("https://")) {
+                                        FilterSubscriptionManager.add(ctx, url, url.substringAfterLast('/').ifBlank { "Lista" })
+                                        Toast.makeText(ctx, "Assinatura adicionada", Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                                .show()
+                        }
+                        1 -> thread {
+                            val count = FilterSubscriptionManager.refreshAll(ctx)
+                            AdBlocker.reload(ctx)
+                            activity?.runOnUiThread {
+                                Toast.makeText(ctx, "Atualizado: $count regras ativas", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        else -> {
+                            val sub = subs[which - 2]
+                            FilterSubscriptionManager.toggle(ctx, sub.id, !sub.enabled)
+                            AdBlocker.reload(ctx)
                         }
                     }
-                    .show()
-            }
-            .setPositiveButton("Novo script") { _, _ -> showEditScriptDialog(null) }
-            .setNegativeButton(R.string.close, null)
-            .show()
-    }
-
-    private fun showEditScriptDialog(existing: UserScript?) {
-        val ctx = requireContext()
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
-        }
-        val nameEt = EditText(ctx).apply { hint = "Nome"; setText(existing?.name.orEmpty()) }
-        val matchEt = EditText(ctx).apply { hint = "Host (ex: *.youtube.com ou *)"; setText(existing?.matchPattern ?: "*") }
-        val codeEt = EditText(ctx).apply {
-            hint = "Codigo JavaScript"
-            minLines = 4
-            setText(existing?.code.orEmpty())
-        }
-        box.addView(nameEt); box.addView(matchEt); box.addView(codeEt)
-
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle(if (existing == null) "Novo script" else "Editar script")
-            .setView(box)
-            .setPositiveButton(R.string.save) { _, _ ->
-                val code = codeEt.text.toString()
-                if (code.isBlank()) return@setPositiveButton
-                val s = (existing ?: UserScript(name = "", matchPattern = "*", code = "")).copy(
-                    name = nameEt.text.toString(),
-                    matchPattern = matchEt.text.toString(),
-                    code = code
-                )
-                UserScriptStore.save(ctx, s)
-                Toast.makeText(ctx, "Script salvo", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun showWebDavDialog() {
-        val ctx = requireContext()
-        val box = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 8)
-        }
-        val urlEt = EditText(ctx).apply {
-            hint = "https://servidor/atlas-backup.json"
-            inputType = InputType.TYPE_TEXT_VARIATION_URI
-            setText(AppSettings.webdavUrl(ctx))
-        }
-        val userEt = EditText(ctx).apply {
-            hint = "Usuario"
-            setText(AppSettings.webdavUser(ctx))
-        }
-        val passEt = EditText(ctx).apply {
-            hint = "Senha (nao salva no backup)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        box.addView(urlEt); box.addView(userEt); box.addView(passEt)
-
-        MaterialAlertDialogBuilder(ctx)
-            .setTitle(R.string.pref_webdav)
-            .setView(box)
-            .setPositiveButton("Enviar (PUT)") { _, _ ->
-                AppSettings.saveWebdavMeta(ctx, urlEt.text.toString(), userEt.text.toString())
-                val cfg = WebDavConfig(urlEt.text.toString(), userEt.text.toString(), passEt.text.toString())
-                BackupManager.webDavUploadAsync(ctx, cfg) { res ->
-                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
                 }
-            }
-            .setNeutralButton("Baixar (GET)") { _, _ ->
-                AppSettings.saveWebdavMeta(ctx, urlEt.text.toString(), userEt.text.toString())
-                val cfg = WebDavConfig(urlEt.text.toString(), userEt.text.toString(), passEt.text.toString())
-                BackupManager.webDavDownloadAsync(ctx, cfg) { res ->
-                    Toast.makeText(context, res.message, Toast.LENGTH_LONG).show()
+                .show()
+        }
+
+        private fun showScriptsDialog() {
+            val ctx = requireContext()
+            val scripts = UserScriptStore.list(ctx)
+            val items = mutableListOf("+ Novo script")
+            scripts.forEach { s ->
+                val state = when {
+                    s.quarantined -> "[QUARENTENA]"
+                    s.enabled -> "[ON]"
+                    else -> "[OFF]"
                 }
+                items.add("$state ${s.name} (${s.matchPattern})")
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Scripts (Userscripts)")
+                .setItems(items.toTypedArray()) { _, which ->
+                    if (which == 0) {
+                        showAddScriptDialog()
+                    } else {
+                        val s = scripts[which - 1]
+                        if (s.quarantined) {
+                            MaterialAlertDialogBuilder(ctx)
+                                .setTitle("Aprovar script em quarentena?")
+                                .setMessage("Nome: ${s.name}\nEscopo: ${s.matchPattern}\nSHA-256: ${s.sha256}\n\nApenas aprove se confiar no código.")
+                                .setNegativeButton("Excluir") { _, _ -> UserScriptStore.delete(ctx, s.id) }
+                                .setPositiveButton("Aprovar") { _, _ -> UserScriptStore.approve(ctx, s.id) }
+                                .show()
+                        } else {
+                            UserScriptStore.toggle(ctx, s.id, !s.enabled)
+                        }
+                    }
+                }
+                .show()
+        }
+
+        private fun showAddScriptDialog() {
+            val ctx = requireContext()
+            val box = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 24, 48, 12)
+            }
+            val nameIn = EditText(ctx).apply { hint = "Nome do script" }
+            val matchIn = EditText(ctx).apply { hint = "Domínio (ex.: exemplo.com)" }
+            val codeIn = EditText(ctx).apply { hint = "Código JavaScript"; minLines = 4 }
+            box.addView(nameIn); box.addView(matchIn); box.addView(codeIn)
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Adicionar Userscript")
+                .setView(box)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton("Salvar") { _, _ ->
+                    val pat = matchIn.text?.toString()?.trim().orEmpty().ifBlank { "*" }
+                    val code = codeIn.text?.toString().orEmpty()
+                    if (code.isBlank()) return@setPositiveButton
+                    val broad = UserScriptStore.isBroadPattern(pat)
+                    UserScriptStore.save(
+                        ctx,
+                        UserScript(
+                            name = nameIn.text?.toString()?.trim().orEmpty().ifBlank { "Script" },
+                            matchPattern = pat,
+                            code = code,
+                            enabled = !broad,
+                            quarantined = broad
+                        )
+                    )
+                    Toast.makeText(
+                        ctx,
+                        if (broad) "Salvo em quarentena (padrão amplo)" else "Script salvo",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .show()
+        }
+
+        private fun showWebdavDialog() {
+            val ctx = requireContext()
+            val box = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(48, 24, 48, 12)
+            }
+            val urlIn = EditText(ctx).apply { hint = "https://servidor/atlas.json"; setText(AppSettings.webdavUrl(ctx)) }
+            val userIn = EditText(ctx).apply { hint = "Usuário"; setText(AppSettings.webdavUser(ctx)) }
+            val passIn = EditText(ctx).apply { hint = "Senha / Token" }
+            box.addView(urlIn); box.addView(userIn); box.addView(passIn)
+            MaterialAlertDialogBuilder(ctx)
+                .setTitle("Sincronização WebDAV")
+                .setView(box)
+                .setNeutralButton("Baixar") { _, _ ->
+                    val u = urlIn.text.toString().trim()
+                    val usr = userIn.text.toString().trim()
+                    val pwd = passIn.text.toString()
+                    AppSettings.saveWebdavMeta(ctx, u, usr)
+                    thread {
+                        val res = runCatching { BackupManager.webdavDownload(ctx, u, usr, pwd) }
+                            .getOrElse { "Erro: ${it.message}" }
+                        activity?.runOnUiThread { Toast.makeText(ctx, res, Toast.LENGTH_LONG).show() }
+                    }
+                }
+                .setPositiveButton("Enviar") { _, _ ->
+                    val u = urlIn.text.toString().trim()
+                    val usr = userIn.text.toString().trim()
+                    val pwd = passIn.text.toString()
+                    AppSettings.saveWebdavMeta(ctx, u, usr)
+                    thread {
+                        val res = runCatching { BackupManager.webdavUpload(ctx, u, usr, pwd) }
+                            .getOrElse { "Erro: ${it.message}" }
+                        activity?.runOnUiThread { Toast.makeText(ctx, res, Toast.LENGTH_LONG).show() }
+                    }
+                }
+                .show()
+        }
+
+        companion object {
+            fun newInstance(filterCat: String?): AtlasPrefsFragment = AtlasPrefsFragment().apply {
+                arguments = Bundle().apply { if (filterCat != null) putString("filter_cat", filterCat) }
+            }
+        }
     }
 }

@@ -1,50 +1,81 @@
 package com.exemplo.atlas.core
 
 object PrivacyScripts {
-    /**
-     * Disables WebRTC peer connection constructors and mediaDevices enumeration
-     * to prevent local/public IP leaks when WebRTC blocking is enabled.
-     */
-    const val WEBRTC_BLOCK_JS: String = """
+    val WEBRTC_BLOCK_JS: String = """
         (function(){
-          if (window.__atlasWebRtcBlocked) return;
-          window.__atlasWebRtcBlocked = true;
-          const noop = function(){ throw new Error('WebRTC disabled by Atlas'); };
-          ['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection','RTCDataChannel','RTCSessionDescription','RTCIceCandidate'].forEach(function(k){
-            try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); } catch(e) {}
-          });
           try {
-            if (navigator.mediaDevices) {
-              Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: function(){ return Promise.reject(new DOMException('Blocked by Atlas','NotAllowedError')); }, configurable: false });
-              Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', { value: function(){ return Promise.resolve([]); }, configurable: false });
-            }
+            if (window.__atlas_webrtc_blocked) return;
+            window.__atlas_webrtc_blocked = true;
+            var noop = function(){ throw new DOMException('WebRTC disabled by Atlas', 'NotAllowedError'); };
+            ['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection','RTCDataChannel'].forEach(function(k){
+              try {
+                Object.defineProperty(window, k, { value: noop, writable: false, configurable: false });
+              } catch(_) { window[k] = noop; }
+            });
           } catch(e) {}
-          try { navigator.getUserMedia = noop; navigator.webkitGetUserMedia = noop; navigator.mozGetUserMedia = noop; } catch(e) {}
         })();
-    """
+    """.trimIndent()
 
-    /**
-     * Clean high-contrast AMOLED reader stylesheet toggle.
-     */
-    fun toggleReaderCssJs(enable: Boolean): String = if (enable) {
-        """
+    val READER_MODE_JS: String = """
         (function(){
-          var id = '__atlas_reader_style';
-          if (document.getElementById(id)) return;
-          var s = document.createElement('style');
-          s.id = id;
-          s.textContent = 'html,body{background:#000!important;color:#E5E7EB!important;max-width:740px!important;margin:0 auto!important;padding:12px 16px!important;line-height:1.68!important;font-size:17px!important;}' +
-            'nav,aside,footer,header,.ad,.ads,.sidebar,.cookie,.banner,[role="banner"],[role="complementary"]{display:none!important;}' +
-            'a{color:#60A5FA!important;}img{max-width:100%!important;height:auto!important;}';
-          (document.head || document.documentElement).appendChild(s);
+          if (document.getElementById('__atlas_reader')) {
+            location.reload();
+            return 'OFF';
+          }
+          var article = document.querySelector('article, main, [role=main]') || document.body;
+          var paras = Array.from(article.querySelectorAll('h1,h2,h3,p,blockquote,li'))
+            .map(function(el){ return el.innerText ? el.innerText.trim() : ''; })
+            .filter(function(t){ return t.length > 20; });
+          var title = document.title || 'Leitura';
+          var html = '<div id="__atlas_reader" style="max-width:680px;margin:0 auto;padding:24px 20px 80px;font:18px/1.68 Georgia,serif;color:#E6E8EC;background:#000000;min-height:100vh;">'
+            + '<h1 style="font:700 24px/1.3 sans-serif;margin:0 0 18px;color:#FFFFFF;">' + title.replace(/</g,'&lt;') + '</h1>'
+            + paras.map(function(p){ return '<p style="margin:0 0 14px;">' + p.replace(/</g,'&lt;') + '</p>'; }).join('')
+            + '</div>';
+          document.body.innerHTML = html;
+          document.body.style.background = '#000000';
+          document.body.style.margin = '0';
+          return 'ON';
         })();
-        """
-    } else {
-        """
+    """.trimIndent()
+
+    val EXTRACT_TEXT_JS: String = """
         (function(){
-          var el = document.getElementById('__atlas_reader_style');
-          if (el) el.remove();
+          var a = document.querySelector('article, main, [role=main]') || document.body;
+          return (a ? a.innerText : '').replace(/\s+/g, ' ').trim().slice(0, 12000);
         })();
-        """
+    """.trimIndent()
+
+    val ELEMENT_PICKER_JS: String = """
+        (function(){
+          if (window.__atlas_picker_active) return;
+          window.__atlas_picker_active = true;
+          var handler = function(e){
+            e.preventDefault();
+            e.stopPropagation();
+            var el = e.target;
+            if (!el || el === document.body || el === document.documentElement) return;
+            var sel = el.id ? ('#' + el.id) : (el.tagName.toLowerCase() + (el.className && typeof el.className === 'string' ? ('.' + el.className.trim().split(/\s+/).slice(0,2).join('.')) : ''));
+            el.style.setProperty('display', 'none', 'important');
+            document.removeEventListener('click', handler, true);
+            window.__atlas_picker_active = false;
+            if (window.AtlasBridge && window.AtlasBridge.onCosmeticPicked) {
+              window.AtlasBridge.onCosmeticPicked(location.hostname, sel);
+            }
+          };
+          document.addEventListener('click', handler, true);
+        })();
+    """.trimIndent()
+
+    val THEME_COLOR_JS: String = """
+        (function(){
+          var m = document.querySelector('meta[name="theme-color"]');
+          return m ? (m.getAttribute('content') || '') : '';
+        })();
+    """.trimIndent()
+
+    fun cosmeticCssJs(selectors: List<String>): String {
+        if (selectors.isEmpty()) return ""
+        val joined = selectors.joinToString(",") { it.replace("'", "") }
+        return "(function(){try{var id='__atlas_cosmetic';var s=document.getElementById(id);if(!s){s=document.createElement('style');s.id=id;(document.head||document.documentElement).appendChild(s);}s.textContent='$joined{display:none!important;}';}catch(e){}})();"
     }
 }

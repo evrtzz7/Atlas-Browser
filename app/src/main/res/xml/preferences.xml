@@ -2,123 +2,94 @@
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
-    <PreferenceCategory android:title="@string/pref_cat_search">
+    <PreferenceCategory android:key="cat_general" android:title="Geral">
         <ListPreference
-            android:defaultValue="duckduckgo"
+            android:key="search_engine"
+            android:title="Motor de busca"
             android:entries="@array/engine_names"
             android:entryValues="@array/engine_values"
-            android:key="search_engine"
-            android:title="@string/pref_search_engine"
+            android:defaultValue="duckduckgo"
             app:useSimpleSummaryProvider="true" />
-
         <EditTextPreference
-            android:defaultValue=""
             android:key="custom_search_url"
-            android:summary="@string/pref_custom_search_sum"
-            android:title="@string/pref_custom_search" />
-
+            android:title="Busca personalizada"
+            android:summary="Use {q} no lugar da consulta" />
         <EditTextPreference
-            android:defaultValue="about:home"
             android:key="home_url"
-            android:title="@string/pref_home"
+            android:title="Página inicial"
+            android:defaultValue="atlas://home"
             app:useSimpleSummaryProvider="true" />
-
         <SwitchPreferenceCompat
-            android:defaultValue="true"
             android:key="gesture_nav"
-            android:summary="@string/pref_gestures_sum"
-            android:title="@string/pref_gestures" />
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="@string/pref_cat_privacy">
-        <SwitchPreferenceCompat
-            android:defaultValue="true"
-            android:key="block_ads"
-            android:summary="@string/pref_block_ads_sum"
-            android:title="@string/pref_block_ads" />
-
-        <Preference
-            android:key="manage_filter_subs"
-            android:summary="@string/pref_filter_subs_sum"
-            android:title="@string/pref_filter_subs" />
-
-        <SwitchPreferenceCompat
-            android:defaultValue="true"
-            android:key="js_enabled"
-            android:title="@string/pref_js" />
-
-        <SwitchPreferenceCompat
-            android:defaultValue="false"
-            android:key="desktop_mode"
-            android:title="@string/pref_desktop" />
-
-        <SwitchPreferenceCompat
-            android:defaultValue="true"
-            android:key="algorithmic_dark"
-            android:summary="@string/pref_dark_mode_sum"
-            android:title="@string/pref_dark_mode" />
-
-        <SwitchPreferenceCompat
-            android:defaultValue="true"
-            android:key="webrtc_block"
-            android:summary="@string/pref_webrtc_sum"
-            android:title="@string/pref_webrtc" />
-
-        <SwitchPreferenceCompat
-            android:defaultValue="true"
-            android:key="dnt_enabled"
-            android:summary="@string/pref_dnt_sum"
-            android:title="@string/pref_dnt" />
-
-        <SwitchPreferenceCompat
-            android:defaultValue="false"
-            android:key="third_party_cookies"
-            android:summary="@string/pref_cookies_3p_sum"
-            android:title="@string/pref_cookies_3p" />
-
-        <SwitchPreferenceCompat
-            android:defaultValue="true"
-            android:key="prefer_https"
-            android:summary="@string/pref_prefer_https_sum"
-            android:title="@string/pref_prefer_https" />
-
-        <Preference
-            android:key="clear_data"
-            android:summary="@string/pref_clear_data_sum"
-            android:title="@string/pref_clear_data" />
-    </PreferenceCategory>
-
-    <PreferenceCategory android:title="@string/pref_cat_advanced">
+            android:title="Gestos na barra"
+            android:summary="Deslizar na barra troca de aba"
+            android:defaultValue="true" />
         <ListPreference
-            android:defaultValue="android"
-            android:entries="@array/ua_preset_names"
-            android:entryValues="@array/ua_preset_values"
             android:key="ua_preset"
-            android:title="@string/pref_ua_preset"
+            android:title="Agente de usuário"
+            android:entries="@array/ua_names"
+            android:entryValues="@array/ua_values"
+            android:defaultValue="android"
             app:useSimpleSummaryProvider="true" />
+    </PreferenceCategory>
 
-        <EditTextPreference
-            android:defaultValue=""
-            android:key="custom_ua"
-            android:title="@string/pref_custom_ua"
-            app:useSimpleSummaryProvider="true" />
+    <PreferenceCategory android:key="cat_privacy" android:title="Privacidade &amp; Segurança">
+        <SwitchPreferenceCompat
+            android:key="block_ads"
+            android:title="Bloqueio de anúncios"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="webrtc_block"
+            android:title="Bloquear vazamento WebRTC"
+            android:summary="Protege IP em iframes e páginas"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="dnt_enabled"
+            android:title="Não rastrear (DNT)"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="prefer_https"
+            android:title="Preferir HTTPS"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="third_party_cookies"
+            android:title="Cookies de terceiros"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="js_enabled"
+            android:title="JavaScript"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="algorithmic_dark"
+            android:title="Modo escuro em sites"
+            android:defaultValue="true" />
+    </PreferenceCategory>
 
+    <PreferenceCategory android:key="cat_advanced" android:title="Avançado">
+        <SwitchPreferenceCompat
+            android:key="show_images"
+            android:title="Mostrar imagens"
+            android:defaultValue="true" />
         <Preference
-            android:key="manage_userscripts"
-            android:summary="@string/pref_userscripts_sum"
-            android:title="@string/pref_userscripts" />
-
+            android:key="manage_filters"
+            android:title="Listas de filtros"
+            android:summary="Assinaturas HTTPS (EasyList / hosts)" />
         <Preference
-            android:key="backup_export"
-            android:title="@string/pref_backup_export" />
-
-        <Preference
-            android:key="backup_import"
-            android:title="@string/pref_backup_import" />
-
+            android:key="manage_scripts"
+            android:title="Scripts (Userscripts)"
+            android:summary="Com quarentena SHA-256 por segurança" />
         <Preference
             android:key="webdav_sync"
-            android:summary="@string/pref_webdav_sum"
-            android:title="@string/pref_webdav" />
+            android:title="Sincronização WebDAV"
+            android:summary="Backup de regras, favoritos e perfil" />
+        <Preference
+            android:key="export_backup"
+            android:title="Exportar perfil JSON"
+            android:summary="Via Storage Access Framework" />
+        <Preference
+            android:key="import_backup"
+            android:title="Importar perfil JSON"
+            android:summary="Restaurar backup local" />
     </PreferenceCategory>
+
 </PreferenceScreen>

@@ -1,40 +1,39 @@
-<?xml version="1.0" encoding="utf-8"?>
+<?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <!-- Superfícies (Claro puro estilo Via Browser) -->
-    <color name="bg">#FFFFFF</color>
+    <color name="bg_primary">#F5F6F8</color>
     <color name="surface">#FFFFFF</color>
-    <color name="surface_2">#F3F4F6</color>
-    <color name="surface_elevated">#FFFFFF</color>
-    <color name="address_bg">#F1F3F5</color>
+    <color name="surface_elevated">#EFF1F5</color>
+    <color name="card_tonal">#FFFFFF</color>
+    <color name="address_bg">#E6E9EF</color>
+    <color name="bar_surface_translucent">#E0F5F6F8</color>
+    <color name="bar_hairline">#1F000000</color>
+    <color name="text_primary">#111318</color>
+    <color name="text_secondary">#555D6B</color>
+    <color name="text_muted">#9AA2B1</color>
+    <color name="icon_tint">#1F232B</color>
+    <color name="accent">#3B76F6</color>
+    <color name="accent_soft">#1F3B76F6</color>
+    <color name="danger">#E5484D</color>
+    <color name="divider_soft">#14000000</color>
     <color name="sheet_bg">#FFFFFF</color>
-    <color name="divider">#E5E7EB</color>
-    <color name="handle_color">#D1D5DB</color>
-
-    <!-- Destaques e estados -->
-    <color name="accent">#2563EB</color>
-    <color name="accent_soft">#1A2563EB</color>
-    <color name="private_accent">#7C3AED</color>
-    <color name="private_surface">#F5F3FF</color>
-    <color name="ssl_secure">#16A34A</color>
-    <color name="ssl_insecure">#DC2626</color>
+    <color name="handle_color">#C9CFD9</color>
+    <color name="scrim_home">#33000000</color>
+    <color name="incognito_bg">#1B1B24</color>
+    <color name="incognito_accent">#A78BFA</color>
+    <color name="divider">#14000000</color>
+    <color name="private_accent">#7C5CFF</color>
+    <color name="text_hint">#8C93A0</color>
+    <color name="icon_tint_muted">#6E7685</color>
+    <color name="toolbar_bg">#FFFFFF</color>
+    <color name="address_bar_bg">#EEF1F5</color>
+    <color name="shortcut_bg">#EEF1F5</color>
+    <color name="adblock_badge_bg">#1F3B76F6</color>
+    <color name="chip_stroke">#1F000000</color>
+    <color name="private_surface">#267C5CFF</color>
+    <color name="tab_box_stroke">#555D6B</color>
+    <color name="launcher_bg">#0D0E12</color>
+    <color name="bg">#F5F6F8</color>
+    <color name="surface_2">#EFF1F5</color>
     <color name="ripple_color">#1F000000</color>
-
-    <!-- Textos e ícones -->
     <color name="text_on_accent">#FFFFFF</color>
-    <color name="text_primary">#111827</color>
-    <color name="text_secondary">#4B5563</color>
-    <color name="text_hint">#9CA3AF</color>
-    <color name="icon_tint">#1F2937</color>
-    <color name="icon_tint_muted">#6B7280</color>
-    <color name="tab_box_stroke">#1F2937</color>
-
-    <!-- Start Page & Launcher -->
-    <color name="shortcut_bg">#F3F4F6</color>
-    <color name="launcher_bg">#1D4ED8</color>
-    <color name="adblock_badge_bg">#142563EB</color>
-    <color name="adblock_badge_text">#1D4ED8</color>
-    <color name="danger">#DC2626</color>
-    <color name="success">#16A34A</color>
-    <color name="warning">#D97706</color>
-    <color name="chip_stroke">#D1D5DB</color>
 </resources>

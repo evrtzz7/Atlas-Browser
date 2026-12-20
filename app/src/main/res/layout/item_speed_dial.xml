@@ -1,51 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/speedDialRoot"
+    android:id="@+id/shortcutRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="?attr/selectableItemBackgroundBorderless"
     android:clickable="true"
     android:focusable="true"
     android:gravity="center_horizontal"
+    android:minHeight="68dp"
     android:orientation="vertical"
-    android:paddingTop="10dp"
-    android:paddingBottom="10dp">
+    android:paddingStart="2dp"
+    android:paddingTop="6dp"
+    android:paddingEnd="2dp"
+    android:paddingBottom="6dp">
 
-    <FrameLayout
-        android:id="@+id/speedDialIconBox"
-        android:layout_width="46dp"
-        android:layout_height="46dp"
-        android:background="@drawable/bg_shortcut_icon">
-
-        <TextView
-            android:id="@+id/speedDialMonogram"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:gravity="center"
-            android:textColor="@color/icon_tint"
-            android:textSize="16sp"
-            android:textStyle="bold" />
-
-        <ImageView
-            android:id="@+id/speedDialIconImage"
-            android:layout_width="22dp"
-            android:layout_height="22dp"
-            android:layout_gravity="center"
-            android:contentDescription="@null"
-            android:src="@drawable/ic_add"
-            android:visibility="gone"
-            app:tint="@color/icon_tint_muted" />
-    </FrameLayout>
+    <ImageView
+        android:id="@+id/shortcutBadge"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:contentDescription="@null"
+        android:scaleType="centerInside" />
 
     <TextView
-        android:id="@+id/speedDialLabel"
-        android:layout_width="wrap_content"
+        android:id="@+id/shortcutLabel"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:ellipsize="end"
+        android:gravity="center"
         android:maxLines="1"
-        android:maxWidth="72dp"
-        android:textColor="@color/text_secondary"
+        android:shadowColor="#80000000"
+        android:shadowDx="0"
+        android:shadowDy="1"
+        android:shadowRadius="2"
+        android:textColor="@color/text_primary"
         android:textSize="11sp" />
+
 </LinearLayout>

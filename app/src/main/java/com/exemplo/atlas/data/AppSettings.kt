@@ -23,38 +23,51 @@ object AppSettings {
             ?: UrlUtils.HOME_URL
 
     fun gestureNav(ctx: Context): Boolean = prefs(ctx).getBoolean("gesture_nav", true)
-
     fun blockAds(ctx: Context): Boolean = prefs(ctx).getBoolean("block_ads", true)
-    fun setBlockAds(ctx: Context, value: Boolean) {
-        prefs(ctx).edit().putBoolean("block_ads", value).apply()
-    }
+    fun setBlockAds(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("block_ads", v).apply() }
 
     fun jsEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("js_enabled", true)
-
     fun desktopMode(ctx: Context): Boolean = prefs(ctx).getBoolean("desktop_mode", false)
-    fun setDesktopMode(ctx: Context, value: Boolean) {
-        prefs(ctx).edit().putBoolean("desktop_mode", value).apply()
-    }
+    fun setDesktopMode(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("desktop_mode", v).apply() }
 
     fun algorithmicDark(ctx: Context): Boolean = prefs(ctx).getBoolean("algorithmic_dark", true)
-
     fun webrtcBlock(ctx: Context): Boolean = prefs(ctx).getBoolean("webrtc_block", true)
-
     fun dntEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("dnt_enabled", true)
-
     fun thirdPartyCookies(ctx: Context): Boolean = prefs(ctx).getBoolean("third_party_cookies", false)
-
     fun preferHttps(ctx: Context): Boolean = prefs(ctx).getBoolean("prefer_https", true)
+
+    fun showImages(ctx: Context): Boolean = prefs(ctx).getBoolean("show_images", true)
+    fun setShowImages(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("show_images", v).apply() }
+
+    fun textZoom(ctx: Context): Int = prefs(ctx).getInt("text_zoom", 100).coerceIn(50, 200)
+    fun setTextZoom(ctx: Context, v: Int) { prefs(ctx).edit().putInt("text_zoom", v.coerceIn(50, 200)).apply() }
+
+    fun orientationMode(ctx: Context): String = prefs(ctx).getString("orientation_mode", "auto") ?: "auto"
+    fun setOrientationMode(ctx: Context, v: String) { prefs(ctx).edit().putString("orientation_mode", v).apply() }
+
+    // v0.9 Toolbar settings
+    fun toolbarPosition(ctx: Context): String = prefs(ctx).getString("toolbar_position", "bottom") ?: "bottom"
+    fun setToolbarPosition(ctx: Context, v: String) { prefs(ctx).edit().putString("toolbar_position", v).apply() }
+
+    fun toolbarStyle(ctx: Context): String = prefs(ctx).getString("toolbar_style", "floating") ?: "floating"
+    fun setToolbarStyle(ctx: Context, v: String) { prefs(ctx).edit().putString("toolbar_style", v).apply() }
+
+    fun toolbarAutoHide(ctx: Context): String = prefs(ctx).getString("toolbar_autohide", "always") ?: "always"
+    fun setToolbarAutoHide(ctx: Context, v: String) { prefs(ctx).edit().putString("toolbar_autohide", v).apply() }
+
+    fun colorMode(ctx: Context): Boolean = prefs(ctx).getBoolean("toolbar_color_mode", false)
+    fun setColorMode(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("toolbar_color_mode", v).apply() }
 
     fun uaPreset(ctx: Context): UserAgentPreset =
         UserAgentPreset.fromId(prefs(ctx).getString("ua_preset", "android"))
+    fun setUaPreset(ctx: Context, preset: UserAgentPreset) {
+        prefs(ctx).edit().putString("ua_preset", preset.id).apply()
+    }
 
-    fun customUa(ctx: Context): String =
-        prefs(ctx).getString("custom_ua", "") ?: ""
+    fun customUa(ctx: Context): String = prefs(ctx).getString("custom_ua", "") ?: ""
 
     fun adblockWhitelist(ctx: Context): Set<String> =
         prefs(ctx).getStringSet("adblock_whitelist", emptySet())?.toSet() ?: emptySet()
-
     fun setAdblockWhitelist(ctx: Context, set: Set<String>) {
         prefs(ctx).edit().putStringSet("adblock_whitelist", HashSet(set)).apply()
     }
@@ -71,7 +84,6 @@ object AppSettings {
     fun requestCacheClear(ctx: Context) {
         prefs(ctx).edit().putBoolean("pending_cache_clear", true).apply()
     }
-
     fun consumePendingCacheClear(ctx: Context): Boolean {
         val sp = prefs(ctx)
         val pending = sp.getBoolean("pending_cache_clear", false)
