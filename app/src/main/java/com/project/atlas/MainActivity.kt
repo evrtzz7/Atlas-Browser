@@ -2099,7 +2099,7 @@ class MainActivity : AppCompatActivity() {
                     "open_new_tab" -> if (extra.isNotBlank()) createTab(extra, incognito = false, switchTo = true)
                     "view_image" -> if (extra.isNotBlank()) loadInCurrentTab(extra)
                     "save_image", "download_image" -> if (extra.isNotBlank()) {
-                        BrowserTools.enqueueMediaDownload(this, extra, currentTab()?.url, currentTab()?.webView?.settings?.userAgentString)
+                        BrowserTools.enqueueMediaDownload(this, extra, BrowserTools.guessMimeType(extra), currentTab()?.webView?.settings?.userAgentString, currentTab()?.url)
                     }
                     "copy_link", "copy_image", "copy_link_text" -> if (extra.isNotBlank()) copyText(extra)
                     "share_image", "share" -> BrowserTools.shareUrl(this, extra.ifBlank { currentTab()?.url.orEmpty() }, currentTab()?.title.orEmpty())
