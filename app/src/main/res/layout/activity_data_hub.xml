@@ -29,8 +29,7 @@
             android:layout_weight="1"
             android:text="@string/data_hub_title"
             android:textColor="@color/text_primary"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+            android:textSize="17sp" />
 
         <TextView
             android:id="@+id/btnHubAdd"
@@ -42,8 +41,7 @@
             android:paddingEnd="10dp"
             android:text="+ Novo"
             android:textColor="@color/accent"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="13sp" />
 
         <TextView
             android:id="@+id/btnHubEdit"
@@ -55,8 +53,7 @@
             android:paddingEnd="10dp"
             android:text="@string/edit"
             android:textColor="@color/text_primary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <!-- 3 Tabs: Favoritos | Histórico | Páginas salvas -->
@@ -77,8 +74,7 @@
             android:gravity="center"
             android:text="@string/bookmarks"
             android:textColor="@color/text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/tabHistory"
@@ -91,8 +87,7 @@
             android:gravity="center"
             android:text="@string/history"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/tabSavedPages"
@@ -104,8 +99,7 @@
             android:gravity="center"
             android:text="@string/saved_pages"
             android:textColor="@color/text_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
     </LinearLayout>
 
     <!-- Search pill -->
@@ -199,8 +193,7 @@
             android:gravity="center"
             android:text="@string/select_all"
             android:textColor="@color/text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnBatchOpen"
@@ -211,8 +204,7 @@
             android:gravity="center"
             android:text="@string/open"
             android:textColor="@color/accent"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnBatchDelete"
@@ -223,8 +215,7 @@
             android:gravity="center"
             android:text="@string/delete"
             android:textColor="@color/danger"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/btnBatchDone"
@@ -235,8 +226,7 @@
             android:gravity="center"
             android:text="@string/done"
             android:textColor="@color/text_primary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
+            android:textSize="12sp" />
     </LinearLayout>
 
 </LinearLayout>

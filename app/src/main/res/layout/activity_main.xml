@@ -213,7 +213,6 @@
                 android:layout_marginStart="12dp"
                 android:layout_weight="1"
                 android:background="@null"
-                android:fontFamily="sans-serif"
                 android:hint="@string/search_hint"
                 android:imeOptions="actionGo"
                 android:inputType="textUri"
@@ -504,5 +503,15 @@
             android:src="@drawable/ic_menu_asym" />
 
     </LinearLayout>
+
+    <com.project.atlas.ui.EdgeSwipeIndicatorView
+        android:id="@+id/edgeSwipeIndicator"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="false"
+        android:elevation="24dp"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
 
 </FrameLayout>

@@ -23,6 +23,8 @@ import android.text.TextWatcher
 import android.text.TextUtils
 import com.project.atlas.data.SavedItem
 import android.view.Gravity
+import androidx.appcompat.widget.PopupMenu
+import android.view.ContextThemeWrapper
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.HapticFeedbackConstants
@@ -87,7 +89,9 @@ import com.project.atlas.core.MenuLayoutStore
 import com.project.atlas.core.NetworkLogStore
 import com.project.atlas.core.PrivacyScripts
 import com.project.atlas.core.TtsReaderController
+import com.project.atlas.core.HomeSwipeHelper
 import com.project.atlas.core.UrlUtils
+import com.project.atlas.ui.EdgeSwipeIndicatorView
 import com.project.atlas.core.UserAgentPreset
 import com.project.atlas.data.AppSettings
 import android.app.DownloadManager
@@ -137,6 +141,24 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnTabs: FrameLayout
     private lateinit var tabCountText: TextView
     private lateinit var btnMenu: ImageButton
+    private lateinit var edgeSwipeIndicator: EdgeSwipeIndicatorView
+    private lateinit var homeSwipeHelper: HomeSwipeHelper
+
+    private val qrScannerLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val qrText = result.data?.getStringExtra(QrScannerActivity.EXTRA_QR_RESULT)?.trim().orEmpty()
+            if (qrText.isNotEmpty()) {
+                val target = if (qrText.startsWith("http://") || qrText.startsWith("https://")) {
+                    qrText
+                } else {
+                    UrlUtils.toUrl(qrText, AppSettings.searchEngine(this), AppSettings.customSearchUrl(this)) ?: qrText
+                }
+                loadInCurrentTab(target)
+            }
+        }
+    }
     private lateinit var progressBar: ProgressBar
 
     private lateinit var findBar: LinearLayout
@@ -259,6 +281,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
         currentTab()?.webView?.onPause()
     }
@@ -323,10 +346,17 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
+        if (::homeSwipeHelper.isInitialized) {
+            val handled = homeSwipeHelper.onDispatchTouchEvent(ev) { cancel ->
+                super.dispatchTouchEvent(cancel)
+            }
+            if (handled) return true
+        }
         return super.dispatchTouchEvent(ev)
     }
 
     override fun onDestroy() {
+        if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
         ttsController.shutdown()
         tabs.forEach { tab ->
@@ -366,6 +396,25 @@ class MainActivity : AppCompatActivity() {
         btnTabs = findViewById(R.id.btnTabs)
         tabCountText = findViewById(R.id.tabCountText)
         btnMenu = findViewById(R.id.btnMenu)
+        edgeSwipeIndicator = findViewById(R.id.edgeSwipeIndicator)
+        homeSwipeHelper = HomeSwipeHelper(
+            context = this,
+            indicator = edgeSwipeIndicator,
+            excludeBarView = { unifiedBar },
+            isFullscreen = { isFullscreen },
+            isHomeVisible = {
+                homeView.visibility == View.VISIBLE &&
+                    (currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL)
+            },
+            isOmniboxOpen = { omniboxOverlay.visibility == View.VISIBLE },
+            isAppearanceEditorOpen = { appearanceEditorDock.visibility == View.VISIBLE },
+            canGoBack = { currentTab()?.webView?.canGoBack() == true },
+            canGoForward = { currentTab()?.webView?.canGoForward() == true },
+            onOpenOmnibox = { openOmnibox() },
+            onCloseOmnibox = { closeOmnibox() },
+            onGoBack = { currentTab()?.webView?.goBack() },
+            onGoForward = { currentTab()?.webView?.goForward() }
+        )
         progressBar = findViewById(R.id.progressBar)
 
         findBar = findViewById(R.id.findBar)
@@ -534,13 +583,7 @@ class MainActivity : AppCompatActivity() {
     private fun setupBarAndGestures() {
         urlPill.setOnClickListener { openOmnibox() }
         btnQrScan.setOnClickListener {
-            val cm = getSystemService(CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-            val clip = cm?.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
-            if (clip.isNotEmpty() && (clip.startsWith("http://") || clip.startsWith("https://"))) {
-                loadInCurrentTab(clip)
-            } else {
-                openOmnibox()
-            }
+            qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
         }
         btnTabs.setOnClickListener { showTabsSheet() }
         btnTabs.setOnLongClickListener {
@@ -679,7 +722,7 @@ class MainActivity : AppCompatActivity() {
         }
         findViewById<ImageButton>(R.id.btnOmniboxQr).setOnClickListener {
             closeOmnibox()
-            launchQrFallback()
+            qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
         }
         btnOmniboxGo.setOnClickListener {
             submitOmnibox()
@@ -1546,12 +1589,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun launchQrFallback() {
-        val intent = Intent("com.google.zxing.client.android.SCAN")
-        if (intent.resolveActivity(packageManager) != null) {
-            runCatching { startActivity(intent) }
-        } else {
-            Toast.makeText(this, "Instale um leitor QR compatível ou cole a URL", Toast.LENGTH_SHORT).show()
-        }
+        qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
     }
 
     private fun copyText(text: String) {
@@ -1602,7 +1640,8 @@ class MainActivity : AppCompatActivity() {
                 list.layoutParams = lp
             }
         }
-        list.adapter = TabsAdapter(
+        lateinit var adapter: TabsAdapter
+        adapter = TabsAdapter(
             tabs = tabs,
             current = currentIndex,
             onSelect = { idx ->
@@ -1610,10 +1649,29 @@ class MainActivity : AppCompatActivity() {
                 switchToTab(idx)
             },
             onClose = { idx ->
+                val hadMultiple = tabs.size > 1
                 closeTab(idx)
-                dialog.dismiss()
+                if (hadMultiple) {
+                    adapter.updateCurrent(currentIndex)
+                    if (list.layoutParams.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+                        list.layoutParams = list.layoutParams.apply {
+                            height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        }
+                        list.post {
+                            if (list.height > maxH) {
+                                list.layoutParams = list.layoutParams.apply { height = maxH }
+                            }
+                        }
+                    }
+                } else {
+                    dialog.dismiss()
+                }
+            },
+            onLongPress = { anchor, idx ->
+                showTabRowPopup(anchor, idx, dialog)
             }
         )
+        list.adapter = adapter
         view.findViewById<View>(R.id.btnNewTab).apply {
             setOnClickListener {
                 dialog.dismiss()
@@ -1628,6 +1686,69 @@ class MainActivity : AppCompatActivity() {
         }
         dialog.show()
         dialog.window?.decorView?.setPadding(dp(8), 0, dp(8), 0)
+    }
+
+
+    private fun showTabRowPopup(anchor: View, index: Int, parentDialog: Dialog) {
+        if (index !in tabs.indices) return
+        val themedCtx = ContextThemeWrapper(this, R.style.ThemeOverlay_Atlas_DarkPopupMenu)
+        val popup = PopupMenu(themedCtx, anchor, Gravity.END)
+        popup.menuInflater.inflate(R.menu.tab_row_popup_menu, popup.menu)
+        // Force icons to render inside the dark popup (matches 00:59-01:00)
+        runCatching {
+            val field = PopupMenu::class.java.getDeclaredField("mPopup")
+            field.isAccessible = true
+            val helper = field.get(popup)
+            helper?.javaClass?.getDeclaredMethod("setForceShowIcon", Boolean::class.javaPrimitiveType)
+                ?.invoke(helper, true)
+        }
+        val iconTint = Color.parseColor("#CCFFFFFF")
+        for (i in 0 until popup.menu.size()) {
+            popup.menu.getItem(i).icon?.mutate()?.setTint(iconTint)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            val target = tabs.getOrNull(index) ?: return@setOnMenuItemClickListener false
+            when (item.itemId) {
+                R.id.action_close_all_tabs -> {
+                    tabs.forEach {
+                        if (!it.isPrivate && it.url != UrlUtils.HOME_URL) {
+                            Store.pushClosedTab(this, it.title, it.url, it.isPrivate)
+                        }
+                        runCatching { it.webView.destroy() }
+                    }
+                    tabs.clear()
+                    createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
+                    parentDialog.dismiss()
+                    true
+                }
+                R.id.action_close_other_tabs -> {
+                    val others = tabs.filterIndexed { i, _ -> i != index }
+                    others.forEach {
+                        if (!it.isPrivate && it.url != UrlUtils.HOME_URL) {
+                            Store.pushClosedTab(this, it.title, it.url, it.isPrivate)
+                        }
+                        runCatching { it.webView.destroy() }
+                    }
+                    tabs.clear()
+                    tabs.add(target)
+                    switchToTab(0)
+                    parentDialog.dismiss()
+                    true
+                }
+                R.id.action_duplicate_tab -> {
+                    createTab(target.url, incognito = target.isPrivate, switchTo = true)
+                    parentDialog.dismiss()
+                    true
+                }
+                R.id.action_copy_tab_link -> {
+                    copyText(target.url)
+                    Toast.makeText(this, R.string.link_copied, Toast.LENGTH_SHORT).show()
+                    true
+                }
+                else -> false
+            }
+        }
+        popup.show()
     }
 
     private fun closeTab(index: Int) {
@@ -1653,15 +1774,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showDownloadsDialog() {
-        val items = DownloadStore.list(this)
-        if (items.isEmpty()) {
-            Toast.makeText(this, "Nenhum download registrado", Toast.LENGTH_SHORT).show()
-            return
-        }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.downloads)
-            .setItems(items.map { it.filename }.toTypedArray()) { _, _ -> }
-            .show()
+        startActivity(Intent(this, DownloadsActivity::class.java))
     }
 
     private fun showAddShortcutDialog() {
@@ -2025,7 +2138,7 @@ class MainActivity : AppCompatActivity() {
             ActionRegistry.SETTINGS -> startActivity(Intent(this, SettingsActivity::class.java))
             ActionRegistry.FIND_IN_PAGE -> executeMenuAction("find")
             ActionRegistry.TRANSLATE -> executeMenuAction("translate")
-            ActionRegistry.TTS_READ -> executeMenuAction("tts")
+            ActionRegistry.TTS_READ -> executeMenuAction("read_aloud")
             ActionRegistry.READER_MODE -> executeMenuAction("reader")
             ActionRegistry.FOCUS_URL -> openOmnibox()
             ActionRegistry.SAVE_PAGE -> tab?.let { saveOfflineMht(it) }
@@ -2106,9 +2219,9 @@ class MainActivity : AppCompatActivity() {
                     "copy_link", "copy_image", "copy_link_text" -> if (extra.isNotBlank()) copyText(extra)
                     "share_image", "share" -> BrowserTools.shareUrl(this, currentTab()?.title, extra.ifBlank { currentTab()?.url })
                     "search_image" -> if (extra.isNotBlank()) createTab("https://lens.google.com/uploadbyurl?url=${Uri.encode(extra)}", incognito = false, switchTo = true)
-                    "image_mode" -> executeMenuAction("toggle_images")
+                    "image_mode" -> executeMenuAction("show_images")
                     "page_info" -> currentTab()?.url?.let { showSiteSettingsDialog(it) }
-                    "mark_ad" -> executeMenuAction("element_picker")
+                    "mark_ad" -> executeMenuAction("mark_ad")
                     "select_text" -> Toast.makeText(this, "Selecione o texto na página", Toast.LENGTH_SHORT).show()
                     "scan_qr" -> executeMenuAction("qr")
                 }
@@ -2119,15 +2232,21 @@ class MainActivity : AppCompatActivity() {
 
     private class TabsAdapter(
         private val tabs: List<BrowserTab>,
-        private val current: Int,
+        private var current: Int,
         private val onSelect: (Int) -> Unit,
-        private val onClose: (Int) -> Unit
+        private val onClose: (Int) -> Unit,
+        private val onLongPress: (View, Int) -> Unit
     ) : RecyclerView.Adapter<TabsAdapter.VH>() {
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.tabItemIcon)
             val title: TextView = v.findViewById(R.id.tabItemTitle)
             val close: ImageButton = v.findViewById(R.id.btnCloseTab)
+        }
+
+        fun updateCurrent(newCurrent: Int) {
+            current = newCurrent
+            notifyDataSetChanged()
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -2149,8 +2268,24 @@ class MainActivity : AppCompatActivity() {
             holder.title.setTextColor(if (isActive) activeColor else normalColor)
             holder.icon.setColorFilter(if (isActive) activeColor else Color.parseColor("#B3FFFFFF"))
             holder.close.setColorFilter(Color.parseColor("#B3FFFFFF"))
-            holder.itemView.setOnClickListener { onSelect(position) }
-            holder.close.setOnClickListener { onClose(position) }
+            holder.itemView.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onSelect(pos)
+            }
+            holder.itemView.setOnLongClickListener { view ->
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    onLongPress(view, pos)
+                    true
+                } else {
+                    false
+                }
+            }
+            holder.close.setOnClickListener {
+                val pos = holder.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) onClose(pos)
+            }
         }
 
         override fun getItemCount(): Int = tabs.size

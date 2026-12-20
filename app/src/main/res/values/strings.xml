@@ -92,4 +92,9 @@
     <string name="adblock_enabled_msg">Bloqueio de anúncios está ativado</string>
     <string name="adblock_disabled_msg">Bloqueio de anúncios está desativado</string>
     <string name="no_resources_hint">A página não tem recursos. É mais fácil detectar arquivos de mídia enquanto a música ou o vídeo está sendo reproduzido. O detector de recursos não funciona em certos sites.</string>
+    <string name="close_all_tabs_full">Fechar todas as abas</string>
+    <string name="close_other_tabs">Fechar outras abas</string>
+    <string name="duplicate_tab">Duplicar aba</string>
+    <string name="copy_link">Copiar link</string>
+    <string name="link_copied">Link copiado</string>
 </resources>

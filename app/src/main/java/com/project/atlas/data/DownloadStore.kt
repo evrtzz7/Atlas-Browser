@@ -158,6 +158,17 @@ object DownloadStore {
     }
 
     @Synchronized
+    fun delete(ctx: Context, record: DownloadRecord, deleteFile: Boolean) {
+        if (deleteFile && record.id > 0L) {
+            runCatching { dm(ctx)?.remove(record.id) }
+        }
+        val list = load(ctx)
+        if (list.removeAll { it.id == record.id && it.timestamp == record.timestamp }) {
+            save(ctx, list)
+        }
+    }
+
+    @Synchronized
     fun clearAll(ctx: Context) {
         cache = mutableListOf()
         save(ctx, emptyList())

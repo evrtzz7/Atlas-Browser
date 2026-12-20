@@ -35,8 +35,7 @@
             android:paddingEnd="7dp"
             android:paddingBottom="2dp"
             android:textColor="#6DD5A0"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
 
         <TextView
             android:id="@+id/badgeExt"
@@ -49,8 +48,7 @@
             android:paddingEnd="7dp"
             android:paddingBottom="2dp"
             android:textColor="#FFB770"
-            android:textSize="10sp"
-            android:textStyle="bold" />
+            android:textSize="10sp" />
     </LinearLayout>
 
     <TextView

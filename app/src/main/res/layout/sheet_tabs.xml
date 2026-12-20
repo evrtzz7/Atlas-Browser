@@ -26,5 +26,5 @@
         android:contentDescription="@string/new_tab"
         android:scaleType="centerInside"
         android:src="@drawable/ic_add"
-        app:tint="@color/text_primary" />
+        app:tint="#E6FFFFFF" />
 </LinearLayout>

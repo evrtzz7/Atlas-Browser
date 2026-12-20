@@ -296,6 +296,10 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(requireContext(), GesturesActivity::class.java))
                 true
             }
+            findPreference<Preference>("open_downloads_manager")?.setOnPreferenceClickListener {
+                startActivity(Intent(requireContext(), DownloadsActivity::class.java))
+                true
+            }
             findPreference<Preference>("download_location")?.let { pref ->
                 pref.summary = AppSettings.downloadLocation(requireContext())
                 pref.setOnPreferenceClickListener {

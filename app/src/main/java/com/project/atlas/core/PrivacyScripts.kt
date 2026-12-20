@@ -28,7 +28,7 @@ object PrivacyScripts {
             .filter(function(t){ return t.length > 20; });
           var title = document.title || 'Leitura';
           var html = '<div id="__atlas_reader" style="max-width:680px;margin:0 auto;padding:24px 20px 80px;font:18px/1.68 Georgia,serif;color:#E6E8EC;background:#000000;min-height:100vh;">'
-            + '<h1 style="font:700 24px/1.3 sans-serif;margin:0 0 18px;color:#FFFFFF;">' + title.replace(/</g,'&lt;') + '</h1>'
+            + '<h1 style="font:400 24px/1.3 sans-serif;margin:0 0 18px;color:#FFFFFF;">' + title.replace(/</g,'&lt;') + '</h1>'
             + paras.map(function(p){ return '<p style="margin:0 0 14px;">' + p.replace(/</g,'&lt;') + '</p>'; }).join('')
             + '</div>';
           document.body.innerHTML = html;

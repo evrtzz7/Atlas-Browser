@@ -28,8 +28,7 @@
             android:layout_weight="1"
             android:text="@string/customize_menu"
             android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textSize="18sp" />
 
         <TextView
             android:id="@+id/btnResetMenu"
@@ -41,8 +40,7 @@
             android:paddingEnd="10dp"
             android:text="@string/reset"
             android:textColor="@color/danger"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <ScrollView

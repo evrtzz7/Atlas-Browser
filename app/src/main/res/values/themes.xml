@@ -49,4 +49,25 @@
         <item name="cornerSizeBottomLeft">0dp</item>
         <item name="cornerSizeBottomRight">0dp</item>
     </style>
+
+    <style name="ThemeOverlay.Atlas.DarkPopupMenu" parent="ThemeOverlay.Material3.Dark">
+        <item name="android:popupMenuStyle">@style/Widget.Atlas.DarkPopupMenu</item>
+        <item name="popupMenuStyle">@style/Widget.Atlas.DarkPopupMenu</item>
+        <item name="android:itemTextAppearance">@style/TextAppearance.Atlas.PopupItem</item>
+        <item name="android:textColor">#E6FFFFFF</item>
+        <item name="android:textColorPrimary">#E6FFFFFF</item>
+        <item name="colorControlNormal">#CCFFFFFF</item>
+        <item name="colorControlHighlight">#26FFFFFF</item>
+    </style>
+
+    <style name="Widget.Atlas.DarkPopupMenu" parent="Widget.AppCompat.PopupMenu">
+        <item name="android:popupBackground">@drawable/bg_popup_dark</item>
+        <item name="android:dropDownVerticalOffset">-8dp</item>
+    </style>
+
+    <style name="TextAppearance.Atlas.PopupItem" parent="TextAppearance.AppCompat.Menu">
+        <item name="android:textColor">#E6FFFFFF</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:fontFamily">sans-serif</item>
+    </style>
 </resources>

@@ -43,6 +43,10 @@
             android:key="download_location"
             android:title="Local de download"
             android:summary="/sdcard/Download" />
+        <Preference
+            android:key="open_downloads_manager"
+            android:title="Gerenciador de downloads"
+            android:summary="Gerenciador integrado" />
         <ListPreference
             android:key="external_video_player"
             android:title="Player de vídeo externo"

@@ -28,8 +28,7 @@
             android:layout_weight="1"
             android:text="@string/resource_detector"
             android:textColor="@color/text_primary"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+            android:textSize="17sp" />
 
         <ImageButton
             android:id="@+id/btnClearResources"

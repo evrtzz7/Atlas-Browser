@@ -27,8 +27,7 @@
             android:layout_marginStart="6dp"
             android:text="@string/toolbar_settings_title"
             android:textColor="@color/text_primary"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:textSize="18sp" />
     </LinearLayout>
 
     <ScrollView
@@ -54,8 +53,7 @@
                 android:layout_marginBottom="8dp"
                 android:text="@string/toolbar_position"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textSize="15sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -94,8 +92,7 @@
                 android:layout_marginBottom="8dp"
                 android:text="@string/toolbar_style"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textSize="15sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -134,8 +131,7 @@
                 android:layout_marginBottom="8dp"
                 android:text="@string/url_bar_content"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textSize="15sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -187,8 +183,7 @@
                 android:layout_marginBottom="8dp"
                 android:text="@string/toolbar_autohide"
                 android:textColor="@color/text_primary"
-                android:textSize="15sp"
-                android:textStyle="bold" />
+                android:textSize="15sp" />
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -358,8 +353,7 @@
                 android:gravity="center"
                 android:text="Escolher wallpaper da página inicial"
                 android:textColor="@color/accent"
-                android:textSize="14sp"
-                android:textStyle="bold" />
+                android:textSize="14sp" />
 
             <TextView
                 android:id="@+id/btnClearWallpaper"

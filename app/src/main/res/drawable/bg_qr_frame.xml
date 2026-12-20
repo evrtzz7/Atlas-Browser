@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="240dp"
+    android:height="240dp"
+    android:viewportWidth="240"
+    android:viewportHeight="240">
+
+    <!-- Borda guia sutil (opcional, estilo Via 00:13–00:16) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M2,2 L238,2 L238,238 L2,238 Z"
+        android:strokeAlpha="0.18"
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="1" />
+
+    <!-- Canto superior esquerdo (L branco) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M2,24 L2,2 L24,2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="2.5" />
+
+    <!-- Canto superior direito (L branco) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M216,2 L238,2 L238,24"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="2.5" />
+
+    <!-- Canto inferior esquerdo (L branco) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M2,216 L2,238 L24,238"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="2.5" />
+
+    <!-- Canto inferior direito (L branco) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M216,238 L238,238 L238,216"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="square"
+        android:strokeLineJoin="miter"
+        android:strokeWidth="2.5" />
+</vector>
