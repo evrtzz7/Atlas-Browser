@@ -32,6 +32,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -120,6 +121,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webContainer: FrameLayout
     private lateinit var homeView: View
+    private lateinit var statusBarScrim: View
     private lateinit var homeWallpaper: ImageView
     private lateinit var homeScrim: View
     private lateinit var homeBrandTitle: TextView
@@ -374,6 +376,7 @@ class MainActivity : AppCompatActivity() {
     private fun bindViews() {
         webContainer = findViewById(R.id.webContainer)
         homeView = findViewById(R.id.homeView)
+        statusBarScrim = findViewById(R.id.statusBarScrim)
         homeWallpaper = homeView.findViewById(R.id.homeWallpaper)
         homeScrim = homeView.findViewById(R.id.homeScrim)
         homeBrandTitle = homeView.findViewById(R.id.homeBrandTitle)
@@ -494,6 +497,20 @@ class MainActivity : AppCompatActivity() {
             val barBaseDp = 52
             val barGapDp = if (isHome && isFloating) 6 else 0
 
+            val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
+            scrimLp.height = sys.top
+            scrimLp.leftMargin = 0
+            scrimLp.rightMargin = 0
+            statusBarScrim.layoutParams = scrimLp
+            updateStatusBarAppearance(isHome)
+
+            val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
+            wcLp.topMargin = if (isFullscreen || isHome) 0 else sys.top
+            wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (sys.bottom + dp(barBaseDp))
+            wcLp.leftMargin = sys.left
+            wcLp.rightMargin = sys.right
+            webContainer.layoutParams = wcLp
+
             val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
             if (isTop) {
                 lp.height = dp(barBaseDp)
@@ -555,7 +572,7 @@ class MainActivity : AppCompatActivity() {
             progressBar.layoutParams = pbLp
 
             val tsLp = tabStripScroll.layoutParams as FrameLayout.LayoutParams
-            val stripOffset = dp(barBaseDp + barGapDp + 8)
+            val stripOffset = dp(barBaseDp + barGapDp)
             if (isTop) {
                 tsLp.gravity = Gravity.TOP
                 tsLp.topMargin = sys.top + stripOffset
@@ -661,8 +678,10 @@ class MainActivity : AppCompatActivity() {
     @SuppressLint("ClickableViewAccessibility")
     private fun setupBarAndGestures() {
         urlPill.setOnClickListener { openOmnibox() }
+        urlDisplay.setOnClickListener { openOmnibox() }
         btnQrScan.setOnClickListener {
-            qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java))
+            runCatching { qrScannerLauncher.launch(Intent(this, QrScannerActivity::class.java)) }
+                .onFailure { Toast.makeText(this, "Não foi possível abrir o leitor QR", Toast.LENGTH_SHORT).show() }
         }
         btnTabs.setOnClickListener { showTabsSheet() }
         btnTabs.setOnLongClickListener {
@@ -746,6 +765,14 @@ class MainActivity : AppCompatActivity() {
 
         tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this)) View.VISIBLE else View.GONE
         refreshTabStrip()
+        val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
+        scrimLp.height = lastSysTop
+        statusBarScrim.layoutParams = scrimLp
+        val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
+        wcLp.topMargin = if (isFullscreen || isHome) 0 else lastSysTop
+        wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (lastSysBottom + dp(52))
+        webContainer.layoutParams = wcLp
+        updateStatusBarAppearance(isHome)
         ViewCompat.requestApplyInsets(findViewById(R.id.rootContainer))
         if (isHome && !AppSettings.homeSearchVisible(this)) {
             urlPill.visibility = View.INVISIBLE
@@ -765,7 +792,7 @@ class MainActivity : AppCompatActivity() {
         if (barHidden) return
         barHidden = true
         val dir = if (AppSettings.toolbarPosition(this) == "top") -1f else 1f
-        unifiedBar.animate().translationY(dir * dp(84)).setDuration(180).start()
+        unifiedBar.animate().translationY(dir * (unifiedBar.height.takeIf { it > 0 } ?: dp(104))).setDuration(180).start()
     }
 
     private fun submitOmnibox() {
@@ -810,20 +837,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openOmnibox() {
-        val cur = currentTab()?.url.orEmpty()
-        val initial = if (cur == UrlUtils.HOME_URL) "" else cur
-        omniboxInput.setText(initial)
-        btnOmniboxClear.visibility = if (initial.isEmpty()) View.GONE else View.VISIBLE
-        omniboxOverlay.visibility = View.VISIBLE
-        omniboxInput.requestFocus()
-        omniboxInput.selectAll()
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.showSoftInput(omniboxInput, InputMethodManager.SHOW_IMPLICIT)
+        runCatching {
+            val cur = currentTab()?.url.orEmpty()
+            val initial = if (cur == UrlUtils.HOME_URL || cur.isBlank()) "" else cur
+            omniboxOverlay.visibility = View.VISIBLE
+            omniboxInput.setText(initial)
+            omniboxInput.setSelection(initial.length)
+            btnOmniboxClear.visibility = if (initial.isEmpty()) View.GONE else View.VISIBLE
+            omniboxInput.post {
+                runCatching {
+                    omniboxInput.requestFocus()
+                    if (initial.isNotEmpty()) omniboxInput.selectAll()
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.showSoftInput(omniboxInput, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
+        }
     }
 
     private fun closeOmnibox() {
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-        imm.hideSoftInputFromWindow(omniboxInput.windowToken, 0)
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        omniboxInput.windowToken?.let { imm?.hideSoftInputFromWindow(it, 0) }
         omniboxOverlay.visibility = View.GONE
     }
 
@@ -1096,7 +1130,8 @@ class MainActivity : AppCompatActivity() {
         }
         val seen = HashSet<String>()
         val picks = mutableListOf<SavedItem>()
-        for (item in Store.bookmarks(this) + Store.history(this)) {
+        val source = runCatching { Store.bookmarks(this) + Store.history(this) }.getOrDefault(emptyList())
+        for (item in source) {
             if (picks.size >= 6) break
             val hit = item.url.lowercase().contains(needle) || item.title.lowercase().contains(needle)
             if (hit && seen.add(item.url)) picks.add(item)
@@ -1260,16 +1295,21 @@ class MainActivity : AppCompatActivity() {
         tabStripScroll.visibility = View.VISIBLE
         tabStripContainer.removeAllViews()
         tabs.forEachIndexed { idx, t ->
+            val isActive = idx == currentIndex
             val chip = TextView(this).apply {
                 text = (if (t.isPrivate) "● " else "") + t.title.ifBlank { "Aba" }.take(18)
-                textSize = 11f
-                setPadding(dp(10), dp(4), dp(10), dp(4))
-                setTextColor(getColor(if (idx == currentIndex) R.color.accent else R.color.text_secondary))
-                setBackgroundResource(if (idx == currentIndex) R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+                textSize = 11.5f
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), 0, dp(10), 0)
+                setTextColor(Color.parseColor(if (isActive) "#E6FFFFFF" else "#99FFFFFF"))
+                setBackgroundResource(if (isActive) R.drawable.bg_tab_chip_active else R.drawable.bg_tab_chip_inactive)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(26)
-                ).apply { marginEnd = dp(6) }
+                    dp(24)
+                ).apply { marginEnd = dp(4) }
                 setOnClickListener { switchToTab(idx) }
             }
             tabStripContainer.addView(chip)
@@ -1546,9 +1586,14 @@ class MainActivity : AppCompatActivity() {
             controller.hide(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             unifiedBar.visibility = View.GONE
+            statusBarScrim.visibility = View.GONE
             tabStripScroll.visibility = View.GONE
             btnDetectorPill.visibility = View.GONE
             btnExitFullscreen.visibility = View.VISIBLE
+            val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
+            wcLp.topMargin = 0
+            wcLp.bottomMargin = 0
+            webContainer.layoutParams = wcLp
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
             unifiedBar.visibility = View.VISIBLE
@@ -1556,6 +1601,19 @@ class MainActivity : AppCompatActivity() {
             applyToolbarPreferences()
             updateDetectorPill()
         }
+    }
+
+    private fun updateStatusBarAppearance(isHome: Boolean) {
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        statusBarScrim.setBackgroundColor(
+            if (isDark) Color.parseColor("#121214") else getColor(R.color.bg_primary)
+        )
+        statusBarScrim.visibility = if (isFullscreen || isHome) View.GONE else View.VISIBLE
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        val useLightIcons = isHome || isDark
+        controller.isAppearanceLightStatusBars = !useLightIcons
+        controller.isAppearanceLightNavigationBars = !useLightIcons
     }
 
     private fun showQuickAddFavoriteDialog(tab: BrowserTab) {
@@ -1740,34 +1798,64 @@ class MainActivity : AppCompatActivity() {
 
     private fun showTabsSheet() {
         val dialog = Dialog(this)
-        val view = layoutInflater.inflate(R.layout.sheet_tabs, null)
-        dialog.setContentView(view)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val content = layoutInflater.inflate(R.layout.sheet_tabs, null)
+
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setDimAmount(0.28f)
-            val params = attributes
-            params.width = WindowManager.LayoutParams.MATCH_PARENT
-            params.height = WindowManager.LayoutParams.WRAP_CONTENT
-            params.gravity = Gravity.BOTTOM
-            val rootView = findViewById<View>(R.id.rootContainer)
-            val navInsets = ViewCompat.getRootWindowInsets(rootView)
-                ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: lastSysBottom
-            val isTop = AppSettings.toolbarPosition(this@MainActivity) == "top"
-            val barOffset = if (isTop) 0 else unifiedBar.height
-            params.y = barOffset + navInsets + dp(12)
-            attributes = params
+            setGravity(Gravity.BOTTOM)
+            attributes = attributes.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                y = 0
+            }
+            WindowCompat.setDecorFitsSystemWindows(this, false)
         }
 
-        val list = view.findViewById<RecyclerView>(R.id.tabsList)
+        val isTop = AppSettings.toolbarPosition(this@MainActivity) == "top"
+        val sideMargin = dp(10)
+        fun currentBarContentHeight(navBottom: Int): Int {
+            if (isTop) return 0
+            val raw = unifiedBar.height
+            return if (raw > 0) (raw - navBottom).coerceAtLeast(dp(52)) else dp(52)
+        }
+
+        val wrapper = FrameLayout(this).apply {
+            val initBar = currentBarContentHeight(lastSysBottom)
+            setPadding(sideMargin, 0, sideMargin, lastSysBottom + initBar + dp(10))
+            clipToPadding = false
+            setOnClickListener { dialog.dismiss() }
+            addView(
+                content,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
+                )
+            )
+        }
+        content.isClickable = true
+        content.isFocusable = true
+
+        val list = content.findViewById<RecyclerView>(R.id.tabsList)
         list.layoutManager = LinearLayoutManager(this)
         val windowH = findViewById<View>(R.id.rootContainer).height
             .takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val maxH = (windowH * 0.48f).toInt()
+        val maxH = (windowH - lastSysTop - lastSysBottom - dp(136)).coerceAtLeast(dp(120))
+
+        ViewCompat.setOnApplyWindowInsetsListener(wrapper) { v, insets ->
+            val navBottom = insets.getInsets(
+                WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+            ).bottom
+            val barH = currentBarContentHeight(navBottom)
+            v.setPadding(sideMargin, 0, sideMargin, navBottom + barH + dp(10))
+            insets
+        }
+
         list.post {
             if (list.height > maxH) {
-                val lp = list.layoutParams
-                lp.height = maxH
-                list.layoutParams = lp
+                list.layoutParams = list.layoutParams.apply { height = maxH }
             }
         }
         lateinit var adapter: TabsAdapter
@@ -1802,7 +1890,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         list.adapter = adapter
-        view.findViewById<View>(R.id.btnNewTab).apply {
+        content.findViewById<View>(R.id.btnNewTab).apply {
             setOnClickListener {
                 dialog.dismiss()
                 createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
@@ -1814,10 +1902,16 @@ class MainActivity : AppCompatActivity() {
                 true
             }
         }
-        dialog.show()
-        dialog.window?.decorView?.setPadding(0, 0, 0, 0)
-    }
 
+        dialog.setContentView(wrapper)
+        dialog.show()
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        dialog.window?.decorView?.setPadding(0, 0, 0, 0)
+        ViewCompat.requestApplyInsets(wrapper)
+    }
 
     private fun showTabRowPopup(anchor: View, index: Int, parentDialog: Dialog) {
         if (index !in tabs.indices) return

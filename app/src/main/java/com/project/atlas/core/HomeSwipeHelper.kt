@@ -11,25 +11,15 @@ import com.project.atlas.ui.EdgeSwipeIndicatorView
 import kotlin.math.abs
 
 /**
- * Helper central de gestos de navegação, Home e Web Pull-Down-to-Search:
- * 1. **Arrastar para BAIXO na Home (`about:home`)** (`dy > 44dp` ou fling `> 650dp/s`) -> `onOpenOmnibox()`
- *    com haptic `CLOCK_TICK`.
- * 2. **Arrastar para CIMA na Home (`about:home`)** (`dy < -56dp` ou fling `< -700dp/s`) -> `onOpenOmnibox()`
- *    com haptic `CLOCK_TICK` (mantido sem conflito com o gesto para baixo).
- * 3. **Pull-down na página web no topo** (`canWebScrollUp() == false` / `scrollY == 0`,
- *    `dy > 64dp` ou fling `> 700dp/s`) -> `onOpenOmnibox()` com haptic `CLOCK_TICK`,
- *    sem bloquear o scroll normal quando o usuário está no meio da página.
- * 4. **Arrastar para BAIXO na `omniboxOverlay`** (`dy > 48dp` ou fling `> 700dp/s`) -> `onCloseOmnibox()`
- *    (fecha teclado + overlay).
- * 5. **Edge swipe** na borda esquerda/direita (`<= 36dp`, trigger `56dp`, fling `550dp/s`) ->
- *    `onGoBack()` / `onGoForward()`, respeitando `ActionRegistry.isEdgeBackForwardEnabled(context)`
- *    e com feedback visual em [EdgeSwipeIndicatorView].
- *
- * Projetado para coexistir sem conflito com:
- * - Scroll vertical da WebView (aborta tracking horizontal se `|dy| > |dx| * 1.15f`;
- *   aborta `WEB_PULL_DOWN_SEARCH` se `canWebScrollUp()` for `true` ou se `dy < -touchSlop`).
- * - Swipe horizontal/vertical na `unifiedBar` (ignora toques iniciados dentro de `barView`).
- * - Multi-touch / pinch-to-zoom (cancela ao detectar segundo dedo `ACTION_POINTER_DOWN`).
+ * Helper central de gestos (funciona em QUALQUER lugar da tela, sem depender só da borda):
+ * 1. **Voltar / Avançar horizontal** em qualquer ponto da página web (quando habilitado em Gestos):
+ *    - Arrastar para a direita (`dx > 0`) -> Voltar (`<`)
+ *    - Arrastar para a esquerda (`dx < 0`) -> Avançar (`>`)
+ *    - Não briga com o gesto lateral do sistema Android porque funciona no meio da tela.
+ * 2. **Arrastar para BAIXO na Home (`about:home`)** (`dy > 44dp` ou fling `> 650dp/s`) -> abre Omnibox.
+ * 3. **Arrastar para CIMA na Home (`about:home`)** (`dy < -56dp` ou fling `< -700dp/s`) -> abre Omnibox.
+ * 4. **Pull-down na página web no topo** (`scrollY == 0`, `dy > 64dp` ou fling `> 700dp/s`) -> abre Omnibox.
+ * 5. **Arrastar para BAIXO na `omniboxOverlay`** (`dy > 48dp` ou fling `> 700dp/s`) -> fecha teclado + overlay.
  */
 class HomeSwipeHelper(
     private val context: Context,
@@ -50,20 +40,20 @@ class HomeSwipeHelper(
 
     private enum class Mode {
         NONE,
+        WEB_ANYWHERE,
         EDGE_BACK,
         EDGE_FORWARD,
         HOME_VERTICAL,
-        WEB_PULL_DOWN_SEARCH,
         OMNIBOX_SWIPE_DOWN
     }
 
     private val density = context.resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
-    // Edge swipe (responsividade calibrada estilo Via)
-    private val edgeZonePx = dp(36f)
-    private val edgeTriggerDistancePx = dp(56f)
-    private val edgeFlingVelocityPx = dp(550f)
+    // Disparo horizontal (qualquer lugar da tela)
+    private val horizLockRatio = 1.45f
+    private val navTriggerDistancePx = dp(64f)
+    private val navFlingVelocityPx = dp(600f)
 
     // Gestos verticais da Home e Pull-down-to-search da WebView
     private val homeSwipeDownThresholdPx = dp(44f)
@@ -90,14 +80,6 @@ class HomeSwipeHelper(
 
     private fun dp(value: Float): Float = value * density
 
-    /**
-     * Deve ser chamado em `MainActivity.dispatchTouchEvent(ev)` APÓS o bloco de swipe da
-     * `unifiedBar` (quando a barra não consumiu o evento).
-     *
-     * @param dispatchCancel callback para enviar um `MotionEvent.ACTION_CANCEL` aos filhos
-     * (`super.dispatchTouchEvent(cancel)`) quando este helper assume o gesto.
-     * @return `true` se o evento foi consumido por este helper.
-     */
     fun onDispatchTouchEvent(
         ev: MotionEvent,
         dispatchCancel: (MotionEvent) -> Unit
@@ -109,52 +91,35 @@ class HomeSwipeHelper(
                 startX = ev.rawX
                 startY = ev.rawY
 
-                // 1) Omnibox aberta: permite swipe para baixo para fechar teclado + omnibox
+                // 1) Omnibox aberta: swipe para baixo fecha teclado + overlay
                 if (isOmniboxOpen()) {
                     mode = Mode.OMNIBOX_SWIPE_DOWN
                     obtainVelocityTracker(ev)
                     return false
                 }
 
-                // Não interfere em fullscreen, editor de aparência ou gestos iniciados na barra
+                // Não interfere em fullscreen, editor de aparência ou toques iniciados na barra inferior
                 if (isFullscreen() || isAppearanceEditorOpen() || isTouchInsideBar(ev.rawX, ev.rawY)) {
                     return false
                 }
 
-                val screenWidth = context.resources.displayMetrics.widthPixels.toFloat()
-                val edgeEnabled = ActionRegistry.isEdgeBackForwardEnabled(context)
-
-                // 2) Edge swipe na borda esquerda/direita (<= 36dp)
-                if (edgeEnabled && startX <= edgeZonePx) {
-                    mode = Mode.EDGE_BACK
-                    obtainVelocityTracker(ev)
-                    return false
-                }
-                if (edgeEnabled && startX >= screenWidth - edgeZonePx) {
-                    mode = Mode.EDGE_FORWARD
-                    obtainVelocityTracker(ev)
-                    return false
-                }
-
-                // 3) Home visível: arrastar para BAIXO (ou para CIMA) abre Omnibox
+                // 2) Home visível: arrastar para baixo/cima abre Omnibox
                 if (isHomeVisible()) {
                     mode = Mode.HOME_VERTICAL
                     obtainVelocityTracker(ev)
                     return false
                 }
 
-                // 4) Página web no topo (scrollY == 0): puxar para baixo abre Omnibox
-                if (!canWebScrollUp()) {
-                    mode = Mode.WEB_PULL_DOWN_SEARCH
+                // 3) Página web: aceita tanto Voltar/Avançar em QUALQUER lugar quanto pull-down no topo
+                val edgeEnabled = ActionRegistry.isEdgeBackForwardEnabled(context)
+                if (edgeEnabled || !canWebScrollUp()) {
+                    mode = Mode.WEB_ANYWHERE
                     obtainVelocityTracker(ev)
-                    return false
                 }
-
                 return false
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
-                // Multi-touch (ex.: pinch-to-zoom na WebView): libera imediatamente
                 if (mode != Mode.NONE) {
                     val wasLockedEdge = locked && isEdgeMode(mode)
                     resetTracking(hideIndicator = wasLockedEdge)
@@ -172,9 +137,9 @@ class HomeSwipeHelper(
                 val dy = ev.rawY - startY
 
                 when (mode) {
+                    Mode.WEB_ANYWHERE -> return handleWebAnywhereMove(ev, dx, dy, dispatchCancel)
                     Mode.EDGE_BACK, Mode.EDGE_FORWARD -> return handleEdgeMove(ev, dx, dy, dispatchCancel)
                     Mode.HOME_VERTICAL -> return handleHomeMove(ev, dx, dy, dispatchCancel)
-                    Mode.WEB_PULL_DOWN_SEARCH -> return handleWebPullDownMove(ev, dx, dy, dispatchCancel)
                     Mode.OMNIBOX_SWIPE_DOWN -> return handleOmniboxMove(ev, dx, dy, dispatchCancel)
                     Mode.NONE -> return false
                 }
@@ -200,7 +165,7 @@ class HomeSwipeHelper(
                     }
                     val canNav = if (dir == EdgeSwipeIndicatorView.Direction.BACK) canGoBack() else canGoForward()
                     val inwardVelocity = if (dir == EdgeSwipeIndicatorView.Direction.BACK) vx else -vx
-                    val triggered = canNav && (progress >= 1f || inwardVelocity >= edgeFlingVelocityPx)
+                    val triggered = canNav && (progress >= 1f || inwardVelocity >= navFlingVelocityPx)
 
                     indicator.finishDrag(triggered)
                     resetTracking(hideIndicator = false)
@@ -210,7 +175,6 @@ class HomeSwipeHelper(
                     return true
                 }
 
-                // Fling vertical rápido antes de atingir o limiar de distância
                 if (!wasConsumed) {
                     val dy = ev.rawY - startY
                     val dx = ev.rawX - startX
@@ -231,7 +195,7 @@ class HomeSwipeHelper(
                             }
                         }
 
-                        Mode.WEB_PULL_DOWN_SEARCH -> {
+                        Mode.WEB_ANYWHERE -> {
                             if (!canWebScrollUp() &&
                                 dy > touchSlop * 2f &&
                                 abs(dy) > abs(dx) * 1.4f &&
@@ -278,9 +242,42 @@ class HomeSwipeHelper(
         return false
     }
 
-    /** Limpa rastreamento ativo e oculta o indicador imediatamente (ex.: `onPause`/`onDestroy`). */
     fun cancel() {
         resetTracking(hideIndicator = true)
+    }
+
+    private fun handleWebAnywhereMove(
+        ev: MotionEvent,
+        dx: Float,
+        dy: Float,
+        dispatchCancel: (MotionEvent) -> Unit
+    ): Boolean {
+        if (consumed) return true
+        val movedEnough = abs(dx) > touchSlop * 1.3f || abs(dy) > touchSlop * 1.3f
+        if (!movedEnough) return false
+
+        val edgeEnabled = ActionRegistry.isEdgeBackForwardEnabled(context)
+
+        // Prioridade 1: movimento horizontal claro -> Voltar (direita) / Avançar (esquerda) de QUALQUER lugar
+        if (edgeEnabled && abs(dx) > abs(dy) * horizLockRatio) {
+            mode = if (dx > 0f) Mode.EDGE_BACK else Mode.EDGE_FORWARD
+            return handleEdgeMove(ev, dx, dy, dispatchCancel)
+        }
+
+        // Prioridade 2: pull-down no topo da página -> abrir Omnibox
+        if (!canWebScrollUp() && dy > webPullDownThresholdPx && abs(dy) > abs(dx) * 1.35f) {
+            consumed = true
+            sendCancel(ev, dispatchCancel)
+            indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onOpenOmnibox()
+            return true
+        }
+
+        // Se o usuário começou a rolar verticalmente no meio da página (ou subindo), libera para a WebView
+        if (abs(dy) > touchSlop * 1.6f && (canWebScrollUp() || dy < -touchSlop)) {
+            resetTracking(hideIndicator = false)
+        }
+        return false
     }
 
     private fun handleEdgeMove(
@@ -297,17 +294,11 @@ class HomeSwipeHelper(
         val inward = if (dir == EdgeSwipeIndicatorView.Direction.BACK) dx else -dx
 
         if (!locked) {
-            val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
-            if (!movedEnough) return false
-
-            // Prioridade total ao scroll vertical da WebView: se |dy| dominar ou arrastar para fora, aborta.
             if (abs(dy) > abs(dx) * 1.15f || inward < -touchSlop) {
                 resetTracking(hideIndicator = false)
                 return false
             }
-
-            // Só assume o gesto quando há intenção horizontal clara para dentro da tela
-            if (inward > touchSlop && abs(dx) > abs(dy) * 1.25f) {
+            if (inward > touchSlop && abs(dx) > abs(dy) * horizLockRatio) {
                 locked = true
                 consumed = true
                 readyHapticFired = false
@@ -318,7 +309,7 @@ class HomeSwipeHelper(
         }
 
         val canNav = if (dir == EdgeSwipeIndicatorView.Direction.BACK) canGoBack() else canGoForward()
-        val progress = ((inward - touchSlop) / edgeTriggerDistancePx).coerceIn(0f, 1f)
+        val progress = ((inward - touchSlop) / navTriggerDistancePx).coerceIn(0f, 1f)
         lastEdgeProgress = progress
 
         if (canNav && progress >= 1f && !readyHapticFired) {
@@ -347,13 +338,11 @@ class HomeSwipeHelper(
         val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
         if (!movedEnough) return false
 
-        // Se o gesto for predominantemente horizontal, libera para a Home/RecyclerView
         if (abs(dx) > abs(dy) * 1.2f) {
             resetTracking(hideIndicator = false)
             return false
         }
 
-        // Arrastar para BAIXO na Home (dy > 44dp) -> abre Omnibox
         if (dy > homeSwipeDownThresholdPx && abs(dy) > abs(dx) * 1.3f) {
             consumed = true
             sendCancel(ev, dispatchCancel)
@@ -362,36 +351,7 @@ class HomeSwipeHelper(
             return true
         }
 
-        // Arrastar para CIMA na Home (dy < -56dp) -> também abre Omnibox sem conflito
         if (dy < -homeSwipeUpThresholdPx && abs(dy) > abs(dx) * 1.3f) {
-            consumed = true
-            sendCancel(ev, dispatchCancel)
-            indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            onOpenOmnibox()
-            return true
-        }
-
-        return false
-    }
-
-    private fun handleWebPullDownMove(
-        ev: MotionEvent,
-        dx: Float,
-        dy: Float,
-        dispatchCancel: (MotionEvent) -> Unit
-    ): Boolean {
-        if (consumed) return true
-        val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
-        if (!movedEnough) return false
-
-        // Se a página já rolou, usuário está rolando para cima (dy < -touchSlop) ou gesto horizontal:
-        // libera imediatamente para não bloquear o scroll normal da WebView.
-        if (canWebScrollUp() || dy < -touchSlop || abs(dx) > abs(dy) * 1.2f) {
-            resetTracking(hideIndicator = false)
-            return false
-        }
-
-        if (dy > webPullDownThresholdPx && abs(dy) > abs(dx) * 1.35f) {
             consumed = true
             sendCancel(ev, dispatchCancel)
             indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -411,7 +371,6 @@ class HomeSwipeHelper(
         val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
         if (!movedEnough) return false
 
-        // Se arrastar para cima ou horizontalmente, ignora (mantém scroll/seleção normal)
         if (dy < -touchSlop || abs(dx) > abs(dy) * 1.2f) {
             resetTracking(hideIndicator = false)
             return false
