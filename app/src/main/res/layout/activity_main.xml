@@ -432,9 +432,17 @@
                 android:visibility="gone" />
         </LinearLayout>
 
+        <ImageButton
+            android:id="@+id/btnHomeBar"
+            android:layout_width="42dp"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/home_page"
+            android:src="@drawable/ic_home" />
+
         <FrameLayout
             android:id="@+id/btnTabs"
-            android:layout_width="48dp"
+            android:layout_width="42dp"
             android:layout_height="48dp"
             android:layout_marginStart="2dp"
             android:background="?attr/selectableItemBackgroundBorderless"
@@ -448,7 +456,6 @@
                 android:layout_height="22dp"
                 android:layout_gravity="center"
                 android:background="@drawable/bg_tab_box"
-                android:fontFeatureSettings="tnum"
                 android:gravity="center"
                 android:text="1"
                 android:textColor="@color/text_primary"
@@ -458,7 +465,7 @@
 
         <ImageButton
             android:id="@+id/btnMenu"
-            android:layout_width="48dp"
+            android:layout_width="42dp"
             android:layout_height="48dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="Menu"

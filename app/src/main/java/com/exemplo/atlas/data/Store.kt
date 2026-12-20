@@ -39,16 +39,7 @@ object Store {
     private const val MAX_SHORTCUTS = 24
     private const val MAX_CLOSED_TABS = 15
 
-    private val DEFAULT_SHORTCUTS = listOf(
-        ShortcutItem("Google", "https://www.google.com", "G"),
-        ShortcutItem("DuckDuckGo", "https://duckduckgo.com", "D"),
-        ShortcutItem("YouTube", "https://m.youtube.com", "Y"),
-        ShortcutItem("GitHub", "https://github.com", "GH"),
-        ShortcutItem("Wikipedia", "https://pt.m.wikipedia.org", "W"),
-        ShortcutItem("Reddit", "https://www.reddit.com", "R"),
-        ShortcutItem("X", "https://x.com", "X"),
-        ShortcutItem("Bing", "https://www.bing.com", "B")
-    )
+    private val DEFAULT_SHORTCUTS: List<ShortcutItem> = emptyList()
 
     private var bookmarksCache: MutableList<SavedItem>? = null
     private var historyCache: MutableList<SavedItem>? = null

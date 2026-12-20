@@ -88,7 +88,7 @@ object AppSettings {
     fun ignoreSslWarnings(ctx: Context): Boolean = prefs(ctx).getBoolean("ignore_ssl_warnings", false)
 
     // v0.9.2 Live Appearance Editor (Home Page)
-    fun logoMode(ctx: Context): String = prefs(ctx).getString("home_logo_mode", "default") ?: "default"
+    fun logoMode(ctx: Context): String = prefs(ctx).getString("home_logo_mode", "none") ?: "none"
     fun setLogoMode(ctx: Context, v: String) { prefs(ctx).edit().putString("home_logo_mode", v).apply() }
 
     fun logoCustomText(ctx: Context): String = prefs(ctx).getString("home_logo_text", "ATLAS") ?: "ATLAS"
@@ -109,22 +109,22 @@ object AppSettings {
     fun homeBgTheme(ctx: Context): String = prefs(ctx).getString("home_bg_theme", "auto") ?: "auto"
     fun setHomeBgTheme(ctx: Context, v: String) { prefs(ctx).edit().putString("home_bg_theme", v).apply() }
 
-    fun homeScrimOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_scrim_opacity", 26).coerceIn(0, 80)
+    fun homeScrimOpacityPct(ctx: Context): Int = prefs(ctx).getInt("home_scrim_opacity", 0).coerceIn(0, 80)
     fun setHomeScrimOpacityPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_scrim_opacity", v.coerceIn(0, 80)).apply() }
 
-    fun shortcutColumns(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_cols", 5).coerceIn(4, 7)
+    fun shortcutColumns(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_cols", 7).coerceIn(4, 7)
     fun setShortcutColumns(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_shortcut_cols", v.coerceIn(4, 7)).apply() }
 
-    fun shortcutSizeDp(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_size", 46).coerceIn(36, 64)
+    fun shortcutSizeDp(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_size", 44).coerceIn(36, 64)
     fun setShortcutSizeDp(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_shortcut_size", v.coerceIn(36, 64)).apply() }
 
-    fun shortcutRadiusPct(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_radius_pct", 28).coerceIn(0, 100)
+    fun shortcutRadiusPct(ctx: Context): Int = prefs(ctx).getInt("home_shortcut_radius_pct", 100).coerceIn(0, 100)
     fun setShortcutRadiusPct(ctx: Context, v: Int) { prefs(ctx).edit().putInt("home_shortcut_radius_pct", v.coerceIn(0, 100)).apply() }
 
     fun shortcutTextOnly(ctx: Context): Boolean = prefs(ctx).getBoolean("home_shortcut_text_only", false)
     fun setShortcutTextOnly(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("home_shortcut_text_only", v).apply() }
 
-    fun shortcutTransparent(ctx: Context): Boolean = prefs(ctx).getBoolean("home_shortcut_transparent", false)
+    fun shortcutTransparent(ctx: Context): Boolean = prefs(ctx).getBoolean("home_shortcut_transparent", true)
     fun setShortcutTransparent(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("home_shortcut_transparent", v).apply() }
 
     fun resetAppearance(ctx: Context) {

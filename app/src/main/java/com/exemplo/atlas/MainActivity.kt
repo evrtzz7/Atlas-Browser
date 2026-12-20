@@ -9,6 +9,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.widget.HorizontalScrollView
 import android.net.Uri
@@ -117,6 +118,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDetectorPill: TextView
     private lateinit var btnExitFullscreen: TextView
     private var isFullscreen = false
+    private val barRect = Rect()
+    private var barSwipeTracking = false
+    private var barSwipeConsumed = false
+    private var barSwipeStartX = 0f
+    private var barSwipeStartY = 0f
     private lateinit var btnTabs: FrameLayout
     private lateinit var tabCountText: TextView
     private lateinit var btnMenu: ImageButton
@@ -246,6 +252,58 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (AppSettings.gestureNav(this) && !isFullscreen && unifiedBar.visibility == View.VISIBLE && omniboxOverlay.visibility != View.VISIBLE && appearanceEditorDock.visibility != View.VISIBLE) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    unifiedBar.getGlobalVisibleRect(barRect)
+                    if (barRect.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
+                        barSwipeTracking = true
+                        barSwipeConsumed = false
+                        barSwipeStartX = ev.rawX
+                        barSwipeStartY = ev.rawY
+                    } else {
+                        barSwipeTracking = false
+                        barSwipeConsumed = false
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (barSwipeTracking && !barSwipeConsumed) {
+                        val dx = ev.rawX - barSwipeStartX
+                        val dy = ev.rawY - barSwipeStartY
+                        val horizThresh = dp(42).toFloat()
+                        val vertThresh = dp(38).toFloat()
+                        if (abs(dx) > horizThresh && abs(dx) > abs(dy) * 1.25f) {
+                            barSwipeConsumed = true
+                            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            if (tabs.size > 1) {
+                                val next = if (dx < 0) (currentIndex + 1) % tabs.size else (currentIndex - 1 + tabs.size) % tabs.size
+                                switchToTab(next)
+                            }
+                            return true
+                        } else if (dy < -vertThresh && abs(dy) > abs(dx) * 1.25f) {
+                            barSwipeConsumed = true
+                            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
+                            openOmnibox()
+                            return true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    val swallowed = barSwipeConsumed
+                    barSwipeTracking = false
+                    barSwipeConsumed = false
+                    if (swallowed) return true
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onDestroy() {
         AdBlocker.flushStats(this)
         ttsController.shutdown()
@@ -280,6 +338,7 @@ class MainActivity : AppCompatActivity() {
             if (t.isLoading) t.webView.stopLoading() else t.webView.reload()
         }
         btnDetectorPill.setOnClickListener { showResourcesDialog() }
+        findViewById<ImageButton>(R.id.btnHomeBar).setOnClickListener { loadInCurrentTab(UrlUtils.HOME_URL) }
         btnExitFullscreen.setOnClickListener { toggleFullscreen(false) }
         btnTabs = findViewById(R.id.btnTabs)
         tabCountText = findViewById(R.id.tabCountText)
@@ -367,10 +426,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupHomeView() {
         speedDialGrid.layoutManager = GridLayoutManager(this, AppSettings.shortcutColumns(this))
-        homeView.setOnLongClickListener {
-            openAppearanceEditor()
-            true
-        }
         refreshWallpaper()
     }
 
@@ -433,36 +488,7 @@ class MainActivity : AppCompatActivity() {
         }
         btnMenu.setOnClickListener { showPaginatedMenuSheet() }
 
-        var downX = 0f
-        var downY = 0f
-        val swipeThreshold = dp(48).toFloat()
-        val barTouchListener = View.OnTouchListener { _, ev ->
-            if (!AppSettings.gestureNav(this)) return@OnTouchListener false
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; false }
-                MotionEvent.ACTION_UP -> {
-                    val dx = ev.rawX - downX
-                    val dy = ev.rawY - downY
-                    when {
-                        abs(dx) > swipeThreshold && abs(dx) > abs(dy) * 1.4f -> {
-                            if (tabs.size > 1) {
-                                val next = if (dx < 0) (currentIndex + 1) % tabs.size else (currentIndex - 1 + tabs.size) % tabs.size
-                                switchToTab(next)
-                            }
-                            true
-                        }
-                        dy < -swipeThreshold && abs(dy) > abs(dx) * 1.4f -> {
-                            openOmnibox()
-                            true
-                        }
-                        else -> false
-                    }
-                }
-                else -> false
-            }
-        }
-        unifiedBar.setOnTouchListener(barTouchListener)
-        urlPill.setOnTouchListener(barTouchListener)
+        // Swipe gestures handled cleanly in dispatchTouchEvent(ev)
     }
 
     private fun applyToolbarPreferences() {
@@ -1009,7 +1035,16 @@ class MainActivity : AppCompatActivity() {
             "add_favorite" -> showQuickAddFavoriteDialog(tab)
             "fullscreen" -> toggleFullscreen(!isFullscreen)
             "view_source" -> loadInCurrentTab("view-source:${tab.url}")
-            "add_home" -> pinCurrentShortcut(tab)
+            "add_home" -> {
+                if (tab.url.startsWith("http")) {
+                    val t = tab.title.ifBlank { UrlUtils.extractHost(tab.url) ?: "Atalho" }
+                    Store.addOrUpdateShortcut(this, t, tab.url)
+                    refreshSpeedDial()
+                    Toast.makeText(this, "Adicionado à página inicial", Toast.LENGTH_SHORT).show()
+                } else {
+                    showAddShortcutDialog()
+                }
+            }
             "incognito" -> createTab(UrlUtils.HOME_URL, incognito = true, switchTo = true)
             "dark_mode" -> {
                 val night = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
@@ -1145,7 +1180,8 @@ class MainActivity : AppCompatActivity() {
         }
         val titleIn = EditText(this).apply { hint = "Título"; if (tab.url.startsWith("http")) setText(tab.title) }
         val urlIn = EditText(this).apply { hint = "https://"; if (tab.url.startsWith("http")) setText(tab.url) }
-        box.addView(titleIn); box.addView(urlIn)
+        val pinCheck = android.widget.CheckBox(this).apply { text = "Adicionar à página inicial" }
+        box.addView(titleIn); box.addView(urlIn); box.addView(pinCheck)
         MaterialAlertDialogBuilder(this)
             .setTitle("Add favorite")
             .setView(box)
@@ -1156,6 +1192,10 @@ class MainActivity : AppCompatActivity() {
                 if (u != null) {
                     val t = titleIn.text.toString().trim().ifBlank { UrlUtils.extractHost(u) ?: u }
                     if (!Store.isBookmarked(this, u)) Store.toggleBookmark(this, t, u)
+                    if (pinCheck.isChecked) {
+                        Store.addOrUpdateShortcut(this, t, u)
+                        refreshSpeedDial()
+                    }
                     Toast.makeText(this, "Favorito salvo", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -1706,14 +1746,7 @@ class MainActivity : AppCompatActivity() {
             holder.badge.layoutParams = lp
             holder.badge.visibility = if (textOnly) View.GONE else View.VISIBLE
 
-            if (position == items.size) {
-                holder.badge.setImageDrawable(MonogramDrawable("+", "add", dark, overWallpaper, radiusPct, transparentBg))
-                holder.label.text = "Adicionar"
-                holder.label.setTextColor(if (overWallpaper || dark) Color.WHITE else Color.parseColor("#111318"))
-                holder.itemView.setOnClickListener { onAdd() }
-                holder.itemView.setOnLongClickListener(null)
-                return
-            }
+
             val item = items[position]
             holder.badge.setImageDrawable(MonogramDrawable(item.label, item.url, dark, overWallpaper, radiusPct, transparentBg))
             holder.label.text = item.label
@@ -1722,7 +1755,7 @@ class MainActivity : AppCompatActivity() {
             holder.itemView.setOnLongClickListener { onLongClick(item); true }
         }
 
-        override fun getItemCount(): Int = items.size + 1
+        override fun getItemCount(): Int = items.size
     }
 
     private class MenuPagerAdapter(

@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">Atlas Browser</string>
-    <string name="app_version_label">0.9.3</string>
+    <string name="app_version_label">0.9.4</string>
     <string name="home_page">Página inicial</string>
     <string name="search_or_url">Pesquisar ou digitar endereço</string>
     <string name="settings">Ajustes</string>

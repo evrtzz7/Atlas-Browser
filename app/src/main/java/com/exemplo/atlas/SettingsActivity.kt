@@ -146,7 +146,7 @@ class SettingsActivity : AppCompatActivity() {
             HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Scripts, filtros, WebDAV, imagens") {
                 showPrefs(getString(R.string.advanced), "cat_advanced")
             },
-            HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser 0.9.3") {
+            HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser 0.9.4") {
                 showAbout()
             }
         )
@@ -210,7 +210,7 @@ class SettingsActivity : AppCompatActivity() {
                 when (which) {
                     0 -> showClearDataDialog(false)
                     1 -> showClearDataDialog(true)
-                    2 -> exportBackupLauncher.launch("atlas-backup-0.9.3.json")
+                    2 -> exportBackupLauncher.launch("atlas-backup-0.9.4.json")
                     3 -> importBackupLauncher.launch(arrayOf("application/json"))
                 }
             }
@@ -244,13 +244,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showAbout() {
         MaterialAlertDialogBuilder(this)
-            .setTitle("Atlas Browser 0.9.3")
+            .setTitle("Atlas Browser 0.9.4")
             .setMessage("Navegador Android minimalista e modular baseado em WebView.\n\nRecursos v0.9.3 (gestos + detector de mídia + tela cheia):\n• Tela dedicada Detector de recursos (mp4/m3u8/mp3/webm)\n• Botão flutuante automático do detector quando há mídia\n• Swipe ↑ abre busca e swipe ←/→ troca abas\n• Botão parar (×) / recarregar (↻) e escudo SSL na barra\n• Modo Tela cheia e Add favorito no menu 5×2\n\nBase v0.9.2:\n• Editor visual ao vivo em 5 abas sobre o wallpaper\n• Omnibox translúcida direto sobre a Home\n• Central unificada Favoritos | Histórico | Páginas salvas\n• Contador persistente de AdBlock + MB economizados\n• Barra de abas opcional + Título/URL/Domínio\n• Config. do site em 4 grupos (Conteúdo/Básico/Permissões/Avançado)\n\nBase v0.9:\n• Home com wallpaper full-bleed e monogramas squircle\n• Barra inferior translúcida flutuante ou ancorada\n• Menu paginado 5×2 personalizável\n• AdBlock cosmético + Element Picker + Anti-WebRTC\n• Userscripts com quarentena SHA-256\n• Limpeza granular de 6 categorias com journal ao sair")
             .setPositiveButton(R.string.ok, null)
             .show()
     }
 
-    fun launchExport() = exportBackupLauncher.launch("atlas-backup-0.9.3.json")
+    fun launchExport() = exportBackupLauncher.launch("atlas-backup-0.9.4.json")
     fun launchImport() = importBackupLauncher.launch(arrayOf("application/json"))
 
     private class RowAdapter(private val rows: List<HubRow>) : RecyclerView.Adapter<RowAdapter.VH>() {
