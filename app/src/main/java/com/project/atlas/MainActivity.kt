@@ -4,12 +4,14 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.app.Dialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.widget.HorizontalScrollView
 import android.net.Uri
@@ -27,6 +29,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
@@ -62,6 +65,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -205,6 +209,7 @@ class MainActivity : AppCompatActivity() {
         AdBlocker.syncFromPrefs(this)
         applyOrientation()
 
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         setContentView(R.layout.activity_main)
         bindViews()
         setupTts()
@@ -1487,48 +1492,58 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showTabsSheet() {
-        val sheet = BottomSheetDialog(this)
+        val dialog = Dialog(this)
         val view = layoutInflater.inflate(R.layout.sheet_tabs, null)
-        sheet.setContentView(view)
+        dialog.setContentView(view)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.28f)
+            val params = attributes
+            params.width = WindowManager.LayoutParams.MATCH_PARENT
+            params.height = WindowManager.LayoutParams.WRAP_CONTENT
+            params.gravity = Gravity.BOTTOM
+            val navInsets = ViewCompat.getRootWindowInsets(unifiedBar)
+                ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
+            params.y = unifiedBar.height + navInsets + dp(14)
+            attributes = params
+        }
 
         val list = view.findViewById<RecyclerView>(R.id.tabsList)
         list.layoutManager = LinearLayoutManager(this)
+        val maxH = (resources.displayMetrics.heightPixels * 0.48f).toInt()
+        list.post {
+            if (list.height > maxH) {
+                val lp = list.layoutParams
+                lp.height = maxH
+                list.layoutParams = lp
+            }
+        }
         list.adapter = TabsAdapter(
             tabs = tabs,
             current = currentIndex,
             onSelect = { idx ->
-                sheet.dismiss()
+                dialog.dismiss()
                 switchToTab(idx)
             },
             onClose = { idx ->
                 closeTab(idx)
-                sheet.dismiss()
+                dialog.dismiss()
             }
         )
-        view.findViewById<View>(R.id.btnNewTab).setOnClickListener {
-            sheet.dismiss()
-            createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
-        }
-        view.findViewById<View>(R.id.btnNewPrivateTab).setOnClickListener {
-            sheet.dismiss()
-            createTab(UrlUtils.HOME_URL, incognito = true, switchTo = true)
-        }
-        view.findViewById<View>(R.id.btnUndoCloseTab)?.setOnClickListener {
-            val last = Store.popLastClosedTab(this)
-            if (last != null) {
-                sheet.dismiss()
-                createTab(last.url, incognito = false, switchTo = true)
-            } else {
-                Toast.makeText(this, "Nenhuma aba fechada recentemente", Toast.LENGTH_SHORT).show()
+        view.findViewById<View>(R.id.btnNewTab).apply {
+            setOnClickListener {
+                dialog.dismiss()
+                createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
+            }
+            setOnLongClickListener {
+                dialog.dismiss()
+                createTab(UrlUtils.HOME_URL, incognito = true, switchTo = true)
+                Toast.makeText(this@MainActivity, "Aba anônima aberta", Toast.LENGTH_SHORT).show()
+                true
             }
         }
-        view.findViewById<View>(R.id.btnCloseAllTabs)?.setOnClickListener {
-            sheet.dismiss()
-            tabs.forEach { runCatching { it.webView.destroy() } }
-            tabs.clear()
-            createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
-        }
-        sheet.show()
+        dialog.show()
+        dialog.window?.decorView?.setPadding(dp(8), 0, dp(8), 0)
     }
 
     private fun closeTab(index: Int) {
@@ -1911,8 +1926,8 @@ class MainActivity : AppCompatActivity() {
     ) : RecyclerView.Adapter<TabsAdapter.VH>() {
 
         class VH(v: View) : RecyclerView.ViewHolder(v) {
+            val icon: ImageView = v.findViewById(R.id.tabItemIcon)
             val title: TextView = v.findViewById(R.id.tabItemTitle)
-            val url: TextView = v.findViewById(R.id.tabItemUrl)
             val close: ImageButton = v.findViewById(R.id.btnCloseTab)
         }
 
@@ -1921,9 +1936,20 @@ class MainActivity : AppCompatActivity() {
 
         override fun onBindViewHolder(holder: VH, position: Int) {
             val t = tabs[position]
-            holder.title.text = (if (t.isPrivate) "[Anônima] " else "") + t.title
-            holder.url.text = UrlUtils.extractHost(t.url) ?: t.url
-            holder.itemView.alpha = if (position == current) 1.0f else 0.72f
+            val ctx = holder.itemView.context
+            val isActive = position == current
+            holder.icon.setImageResource(if (t.isPrivate) R.drawable.ic_incognito else R.drawable.ic_globe)
+            val displayTitle = when {
+                t.url == UrlUtils.HOME_URL -> ctx.getString(R.string.home_page)
+                t.title.isNotBlank() -> t.title
+                else -> UrlUtils.extractHost(t.url) ?: t.url
+            }
+            holder.title.text = displayTitle
+            val activeColor = ctx.getColor(if (t.isPrivate) R.color.private_accent else R.color.accent)
+            val normalColor = Color.parseColor("#E6FFFFFF")
+            holder.title.setTextColor(if (isActive) activeColor else normalColor)
+            holder.icon.setColorFilter(if (isActive) activeColor else Color.parseColor("#B3FFFFFF"))
+            holder.close.setColorFilter(Color.parseColor("#B3FFFFFF"))
             holder.itemView.setOnClickListener { onSelect(position) }
             holder.close.setOnClickListener { onClose(position) }
         }
