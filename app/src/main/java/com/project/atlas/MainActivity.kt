@@ -33,6 +33,7 @@ import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -2099,10 +2100,11 @@ class MainActivity : AppCompatActivity() {
                     "open_new_tab" -> if (extra.isNotBlank()) createTab(extra, incognito = false, switchTo = true)
                     "view_image" -> if (extra.isNotBlank()) loadInCurrentTab(extra)
                     "save_image", "download_image" -> if (extra.isNotBlank()) {
-                        BrowserTools.enqueueMediaDownload(this, extra, BrowserTools.guessMimeType(extra), currentTab()?.webView?.settings?.userAgentString, currentTab()?.url)
+                        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(extra).lowercase()) ?: "image/*"
+                        BrowserTools.enqueueMediaDownload(this, extra, mime, currentTab()?.webView?.settings?.userAgentString, currentTab()?.url)
                     }
                     "copy_link", "copy_image", "copy_link_text" -> if (extra.isNotBlank()) copyText(extra)
-                    "share_image", "share" -> BrowserTools.shareUrl(this, extra.ifBlank { currentTab()?.url.orEmpty() }, currentTab()?.title.orEmpty())
+                    "share_image", "share" -> BrowserTools.shareUrl(this, currentTab()?.title, extra.ifBlank { currentTab()?.url })
                     "search_image" -> if (extra.isNotBlank()) createTab("https://lens.google.com/uploadbyurl?url=${Uri.encode(extra)}", incognito = false, switchTo = true)
                     "image_mode" -> executeMenuAction("toggle_images")
                     "page_info" -> currentTab()?.url?.let { showSiteSettingsDialog(it) }
