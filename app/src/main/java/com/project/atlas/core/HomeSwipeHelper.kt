@@ -18,8 +18,8 @@ import kotlin.math.abs
  *    - Não briga com o gesto lateral do sistema Android porque funciona no meio da tela.
  * 2. **Arrastar para BAIXO na Home (`about:home`)** (`dy > 44dp` ou fling `> 650dp/s`) -> abre Omnibox.
  * 3. **Arrastar para CIMA na Home (`about:home`)** (`dy < -56dp` ou fling `< -700dp/s`) -> abre Omnibox.
- * 4. **Pull-down na página web no topo** (`scrollY == 0`, `dy > 64dp` ou fling `> 700dp/s`) -> abre Omnibox.
- * 5. **Arrastar para BAIXO na `omniboxOverlay`** (`dy > 48dp` ou fling `> 700dp/s`) -> fecha teclado + overlay.
+ * 4. **Arrastar para BAIXO na `omniboxOverlay`** (`dy > 48dp` ou fling `> 700dp/s`) -> fecha teclado + overlay.
+ * (Pull-down para pesquisar funciona SOMENTE na Home; em sites fica desativado.)
  */
 class HomeSwipeHelper(
     private val context: Context,
@@ -110,9 +110,9 @@ class HomeSwipeHelper(
                     return false
                 }
 
-                // 3) Página web: aceita tanto Voltar/Avançar em QUALQUER lugar quanto pull-down no topo
+                // 3) Página web: somente Voltar/Avançar horizontal em QUALQUER lugar (sem pull-down em sites)
                 val edgeEnabled = ActionRegistry.isEdgeBackForwardEnabled(context)
-                if (edgeEnabled || !canWebScrollUp()) {
+                if (edgeEnabled) {
                     mode = Mode.WEB_ANYWHERE
                     obtainVelocityTracker(ev)
                 }
@@ -195,20 +195,6 @@ class HomeSwipeHelper(
                             }
                         }
 
-                        Mode.WEB_ANYWHERE -> {
-                            if (!canWebScrollUp() &&
-                                dy > touchSlop * 2f &&
-                                abs(dy) > abs(dx) * 1.4f &&
-                                vy > webPullDownFlingVelocityPx
-                            ) {
-                                resetTracking(hideIndicator = false)
-                                sendCancel(ev, dispatchCancel)
-                                indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                onOpenOmnibox()
-                                return true
-                            }
-                        }
-
                         Mode.OMNIBOX_SWIPE_DOWN -> {
                             if (dy > touchSlop * 2f &&
                                 abs(dy) > abs(dx) * 1.4f &&
@@ -264,17 +250,8 @@ class HomeSwipeHelper(
             return handleEdgeMove(ev, dx, dy, dispatchCancel)
         }
 
-        // Prioridade 2: pull-down no topo da página -> abrir Omnibox
-        if (!canWebScrollUp() && dy > webPullDownThresholdPx && abs(dy) > abs(dx) * 1.35f) {
-            consumed = true
-            sendCancel(ev, dispatchCancel)
-            indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-            onOpenOmnibox()
-            return true
-        }
-
-        // Se o usuário começou a rolar verticalmente no meio da página (ou subindo), libera para a WebView
-        if (abs(dy) > touchSlop * 1.6f && (canWebScrollUp() || dy < -touchSlop)) {
+        // Movimento vertical em sites sempre pertence à WebView (pull-down só na Home)
+        if (abs(dy) > touchSlop * 1.3f && abs(dy) > abs(dx) * 1.15f) {
             resetTracking(hideIndicator = false)
         }
         return false
