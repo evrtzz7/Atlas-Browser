@@ -1,36 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/menuCardRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_bottom_sheet"
+    android:background="@drawable/bg_menu_floating"
+    android:clipChildren="true"
+    android:clipToPadding="true"
     android:orientation="vertical"
-    android:paddingTop="10dp"
+    android:paddingTop="14dp"
     android:paddingBottom="10dp">
-
-    <View
-        android:layout_width="34dp"
-        android:layout_height="4dp"
-        android:layout_gravity="center_horizontal"
-        android:layout_marginBottom="10dp"
-        android:background="@drawable/bg_handle" />
 
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/menuPager"
         android:layout_width="match_parent"
-        android:layout_height="176dp" />
+        android:layout_height="168dp" />
 
     <LinearLayout
         android:id="@+id/menuDotsContainer"
         android:layout_width="wrap_content"
-        android:layout_height="16dp"
+        android:layout_height="14dp"
         android:layout_gravity="center_horizontal"
         android:layout_marginTop="4dp"
+        android:layout_marginBottom="2dp"
         android:gravity="center"
         android:orientation="horizontal" />
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="44dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:paddingStart="16dp"
@@ -38,11 +35,14 @@
 
         <ImageButton
             android:id="@+id/btnMenuCustomize"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/customize_menu"
-            android:src="@drawable/ic_edit" />
+            android:padding="10dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_edit"
+            android:tint="#E8ECF4" />
 
         <View
             android:layout_width="0dp"
@@ -56,7 +56,10 @@
             android:layout_marginEnd="6dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/exit_app"
-            android:src="@drawable/ic_power" />
+            android:padding="10dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_power"
+            android:tint="#E8ECF4" />
 
         <ImageButton
             android:id="@+id/btnMenuCollapse"
@@ -64,7 +67,10 @@
             android:layout_height="44dp"
             android:background="?attr/selectableItemBackgroundBorderless"
             android:contentDescription="@string/collapse"
-            android:src="@drawable/ic_chevron_down" />
+            android:padding="10dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_chevron_down"
+            android:tint="#E8ECF4" />
 
     </LinearLayout>
 

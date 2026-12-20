@@ -15,6 +15,7 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.widget.HorizontalScrollView
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.print.PrintAttributes
 import android.print.PrintManager
@@ -68,6 +69,7 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.doOnLayout
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.GridLayoutManager
@@ -413,7 +415,8 @@ class MainActivity : AppCompatActivity() {
             onOpenOmnibox = { openOmnibox() },
             onCloseOmnibox = { closeOmnibox() },
             onGoBack = { currentTab()?.webView?.goBack() },
-            onGoForward = { currentTab()?.webView?.goForward() }
+            onGoForward = { currentTab()?.webView?.goForward() },
+            canWebScrollUp = { currentTab()?.webView?.canScrollVertically(-1) == true }
         )
         progressBar = findViewById(R.id.progressBar)
 
@@ -445,29 +448,80 @@ class MainActivity : AppCompatActivity() {
 
         defaultBarColor = getColor(R.color.bar_surface_translucent)
 
-        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.rootContainer)) { _, insets ->
-            val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+        val rootContainer = findViewById<FrameLayout>(R.id.rootContainer)
+
+        // Obrigatório (Android 10–17 / API 29+): impede que o gesto lateral do sistema
+        // roube o swipe de Voltar/Avançar do Atlas nas bordas esquerda/direita.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val updateGestureExclusion: (View) -> Unit = { v ->
+                val w = v.width
+                val h = v.height
+                if (w > 0 && h > 0) {
+                    val exclWidth = dp(36).coerceAtMost(w / 2)
+                    val exclHeight = dp(200).coerceAtMost(h)
+                    val top = ((h - exclHeight) / 2).coerceAtLeast(0)
+                    val bottom = (top + exclHeight).coerceAtMost(h)
+                    val leftRect = Rect(0, top, exclWidth, bottom)
+                    val rightRect = Rect((w - exclWidth).coerceAtLeast(0), top, w, bottom)
+                    ViewCompat.setSystemGestureExclusionRects(v, listOf(leftRect, rightRect))
+                }
+            }
+            rootContainer.doOnLayout { updateGestureExclusion(it) }
+            rootContainer.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
+                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
+                    updateGestureExclusion(v)
+                }
+            }
+        }
+
+        val findBarBaseTop = (findBar.layoutParams as FrameLayout.LayoutParams).topMargin
+        val appearanceBasePadBottom = appearanceEditorDock.paddingBottom
+        val exitFsBaseBottom = (btnExitFullscreen.layoutParams as FrameLayout.LayoutParams).bottomMargin
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootContainer) { _, insets ->
+            val sys = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val navBottom = maxOf(sys.bottom, ime.bottom)
+
             lastSysTop = sys.top
             lastSysBottom = sys.bottom
+
             val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
             val isFloating = if (isHome) AppSettings.toolbarStyle(this) == "floating" else false
             val isTop = AppSettings.toolbarPosition(this) == "top"
+            val barBaseDp = 52
+            val barGapDp = if (isHome && isFloating) 6 else 0
+
             val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
             if (isTop) {
-                lp.topMargin = sys.top + (if (isFloating) dp(8) else 0)
+                lp.height = dp(barBaseDp)
+                lp.topMargin = sys.top + dp(barGapDp)
                 lp.bottomMargin = 0
+                unifiedBar.setPadding(dp(10), 0, dp(6), 0)
             } else {
+                lp.height = dp(barBaseDp) + if (isFloating) 0 else sys.bottom
                 lp.topMargin = 0
-                lp.bottomMargin = sys.bottom + (if (isFloating) dp(8) else 0)
+                lp.bottomMargin = if (isFloating) sys.bottom + dp(barGapDp) else 0
+                unifiedBar.setPadding(dp(10), 0, dp(6), if (isFloating) 0 else sys.bottom)
             }
+            lp.leftMargin = sys.left
+            lp.rightMargin = sys.right
             unifiedBar.layoutParams = lp
+
+            val fbLp = findBar.layoutParams as FrameLayout.LayoutParams
+            fbLp.topMargin = findBarBaseTop + sys.top
+            fbLp.leftMargin = sys.left
+            fbLp.rightMargin = sys.right
+            findBar.layoutParams = fbLp
+
             val omLp = omniboxCard.layoutParams as FrameLayout.LayoutParams
             val omSugLp = omniboxSuggestions.layoutParams as FrameLayout.LayoutParams
-            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            omLp.marginStart = 0
-            omLp.marginEnd = 0
-            omSugLp.marginStart = 0
-            omSugLp.marginEnd = 0
+            omLp.marginStart = sys.left
+            omLp.marginEnd = sys.right
+            omSugLp.marginStart = sys.left
+            omSugLp.marginEnd = sys.right
             if (isTop) {
                 omLp.gravity = Gravity.TOP
                 omLp.topMargin = sys.top
@@ -476,38 +530,63 @@ class MainActivity : AppCompatActivity() {
                 omSugLp.topMargin = sys.top + dp(52)
                 omSugLp.bottomMargin = 0
             } else {
-                val baseBottom = maxOf(sys.bottom, ime.bottom)
                 omLp.gravity = Gravity.BOTTOM
                 omLp.topMargin = 0
-                omLp.bottomMargin = baseBottom
+                omLp.bottomMargin = navBottom
                 omSugLp.gravity = Gravity.BOTTOM
                 omSugLp.topMargin = 0
-                omSugLp.bottomMargin = baseBottom + dp(52)
+                omSugLp.bottomMargin = navBottom + dp(52)
             }
             omniboxCard.layoutParams = omLp
             omniboxSuggestions.layoutParams = omSugLp
+
             val pbLp = progressBar.layoutParams as FrameLayout.LayoutParams
             if (isTop) {
                 pbLp.gravity = Gravity.TOP
-                pbLp.topMargin = sys.top + (if (isFloating) dp(64) else dp(48))
+                pbLp.topMargin = sys.top + dp(barBaseDp + barGapDp)
                 pbLp.bottomMargin = 0
             } else {
                 pbLp.gravity = Gravity.BOTTOM
                 pbLp.topMargin = 0
-                pbLp.bottomMargin = sys.bottom + (if (isFloating) dp(66) else dp(48))
+                pbLp.bottomMargin = sys.bottom + dp(barBaseDp + barGapDp)
             }
+            pbLp.leftMargin = sys.left
+            pbLp.rightMargin = sys.right
             progressBar.layoutParams = pbLp
+
             val tsLp = tabStripScroll.layoutParams as FrameLayout.LayoutParams
+            val stripOffset = dp(barBaseDp + barGapDp + 8)
             if (isTop) {
                 tsLp.gravity = Gravity.TOP
-                tsLp.topMargin = sys.top + dp(70)
+                tsLp.topMargin = sys.top + stripOffset
                 tsLp.bottomMargin = 0
             } else {
                 tsLp.gravity = Gravity.BOTTOM
                 tsLp.topMargin = 0
-                tsLp.bottomMargin = sys.bottom + dp(70)
+                tsLp.bottomMargin = sys.bottom + stripOffset
             }
             tabStripScroll.layoutParams = tsLp
+
+            val ttsLp = ttsBar.layoutParams as FrameLayout.LayoutParams
+            ttsLp.bottomMargin = sys.bottom + dp(barBaseDp + barGapDp + 10)
+            ttsBar.layoutParams = ttsLp
+
+            val detLp = btnDetectorPill.layoutParams as FrameLayout.LayoutParams
+            detLp.bottomMargin = (if (isTop) 0 else sys.bottom) + dp(60)
+            detLp.marginEnd = sys.right + dp(14)
+            btnDetectorPill.layoutParams = detLp
+
+            val exitLp = btnExitFullscreen.layoutParams as FrameLayout.LayoutParams
+            exitLp.bottomMargin = exitFsBaseBottom + sys.bottom
+            btnExitFullscreen.layoutParams = exitLp
+
+            appearanceEditorDock.setPadding(
+                appearanceEditorDock.paddingLeft,
+                appearanceEditorDock.paddingTop,
+                appearanceEditorDock.paddingRight,
+                appearanceBasePadBottom + navBottom
+            )
+
             insets
         }
     }
@@ -635,19 +714,19 @@ class MainActivity : AppCompatActivity() {
             urlPill.background = pillDrawable
             urlPill.background?.setTintList(null)
         } else {
-            // Web (65616.jpg) ou modo ancorado explícito: barra clean docked 48dp #121214
-            lp.height = dp(48)
+            // Web / modo ancorado: barra rente à pílula de gestos (52dp + navigationBar inset)
+            lp.height = dp(52) + (if (isTop) 0 else lastSysBottom)
             lp.marginStart = 0
             lp.marginEnd = 0
             lp.topMargin = if (isTop) lastSysTop else 0
-            lp.bottomMargin = if (isTop) 0 else lastSysBottom
-            unifiedBar.setPadding(dp(12), 0, dp(6), 0)
+            lp.bottomMargin = 0
+            unifiedBar.setPadding(dp(10), 0, dp(6), if (isTop) 0 else lastSysBottom)
             unifiedBar.setBackgroundResource(R.drawable.bg_web_bar_docked)
             unifiedBar.elevation = dp(4).toFloat()
 
-            pillLp.height = dp(34)
-            pillLp.marginEnd = dp(10)
-            urlPill.setBackgroundResource(R.drawable.bg_web_url_pill)
+            pillLp.height = dp(40)
+            pillLp.marginEnd = dp(8)
+            urlPill.setBackgroundResource(R.drawable.bg_url_pill)
         }
 
         urlPill.layoutParams = pillLp
@@ -667,7 +746,7 @@ class MainActivity : AppCompatActivity() {
 
         tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this)) View.VISIBLE else View.GONE
         refreshTabStrip()
-        ViewCompat.requestApplyInsets(unifiedBar)
+        ViewCompat.requestApplyInsets(findViewById(R.id.rootContainer))
         if (isHome && !AppSettings.homeSearchVisible(this)) {
             urlPill.visibility = View.INVISIBLE
         } else {
@@ -1197,14 +1276,50 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    // Paginated 5x2 Menu BottomSheet (65522.jpg / 65523.jpg)
+    // Floating 5x2 Menu Card (Via Browser style)
     private fun showPaginatedMenuSheet() {
-        val sheet = BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.sheet_browser_menu, null)
-        sheet.setContentView(view)
+        val dialog = Dialog(this)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setDimAmount(0.32f)
+            setGravity(Gravity.BOTTOM)
+            attributes = attributes.apply {
+                width = ViewGroup.LayoutParams.MATCH_PARENT
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+                y = 0
+            }
+            WindowCompat.setDecorFitsSystemWindows(this, false)
+        }
 
-        val pager = view.findViewById<ViewPager2>(R.id.menuPager)
-        val dotsContainer = view.findViewById<LinearLayout>(R.id.menuDotsContainer)
+        val content = layoutInflater.inflate(R.layout.sheet_browser_menu, null)
+        val wrapper = FrameLayout(this).apply {
+            val sideMargin = dp(10)
+            val baseBottomMargin = dp(10)
+            setPadding(sideMargin, 0, sideMargin, baseBottomMargin)
+            clipToPadding = false
+            setOnClickListener { dialog.dismiss() }
+            addView(
+                content,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM
+                )
+            )
+        }
+        content.isClickable = true
+        content.isFocusable = true
+
+        ViewCompat.setOnApplyWindowInsetsListener(wrapper) { v, insets ->
+            val navBottom = insets.getInsets(
+                WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+            ).bottom
+            v.setPadding(dp(10), 0, dp(10), navBottom + dp(10))
+            insets
+        }
+
+        val pager = content.findViewById<ViewPager2>(R.id.menuPager)
+        val dotsContainer = content.findViewById<LinearLayout>(R.id.menuDotsContainer)
         val active = MenuLayoutStore.activeSpecs(this)
         val pages = active.chunked(MenuLayoutStore.PAGE_SIZE).ifEmpty { listOf(emptyList()) }
         val isWeb = currentTab()?.url?.startsWith("http") == true
@@ -1214,7 +1329,7 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Disponível ao abrir um site", Toast.LENGTH_SHORT).show()
                 return@MenuPagerAdapter
             }
-            sheet.dismiss()
+            dialog.dismiss()
             executeMenuAction(spec.id)
         }
 
@@ -1223,12 +1338,15 @@ class MainActivity : AppCompatActivity() {
             if (pages.size <= 1) return
             for (i in pages.indices) {
                 val dot = View(this)
-                dot.setBackgroundResource(if (i == selected) R.drawable.bg_dot_active else R.drawable.bg_dot_inactive)
-                val lp = LinearLayout.LayoutParams(
-                    if (i == selected) dp(14) else dp(5),
-                    dp(5)
-                ).apply { marginStart = dp(3); marginEnd = dp(3) }
-                dot.layoutParams = lp
+                dot.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(if (i == selected) 0xE6FFFFFF.toInt() else 0x52FFFFFF)
+                }
+                val size = dp(5)
+                dot.layoutParams = LinearLayout.LayoutParams(size, size).apply {
+                    marginStart = dp(3)
+                    marginEnd = dp(3)
+                }
                 dotsContainer.addView(dot)
             }
         }
@@ -1237,19 +1355,26 @@ class MainActivity : AppCompatActivity() {
             override fun onPageSelected(position: Int) = renderDots(position)
         })
 
-        view.findViewById<ImageButton>(R.id.btnMenuCustomize).setOnClickListener {
-            sheet.dismiss()
+        content.findViewById<ImageButton>(R.id.btnMenuCustomize).setOnClickListener {
+            dialog.dismiss()
             startActivity(Intent(this, MenuCustomizerActivity::class.java))
         }
-        view.findViewById<ImageButton>(R.id.btnMenuExit).setOnClickListener {
-            sheet.dismiss()
+        content.findViewById<ImageButton>(R.id.btnMenuExit).setOnClickListener {
+            dialog.dismiss()
             performExitWithWipe()
         }
-        view.findViewById<ImageButton>(R.id.btnMenuCollapse).setOnClickListener {
-            sheet.dismiss()
+        content.findViewById<ImageButton>(R.id.btnMenuCollapse).setOnClickListener {
+            dialog.dismiss()
         }
 
-        sheet.show()
+        dialog.setContentView(wrapper)
+        dialog.setCanceledOnTouchOutside(true)
+        dialog.show()
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        )
+        ViewCompat.requestApplyInsets(wrapper)
     }
 
     private fun performExitWithWipe() {
@@ -1624,15 +1749,20 @@ class MainActivity : AppCompatActivity() {
             params.width = WindowManager.LayoutParams.MATCH_PARENT
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
             params.gravity = Gravity.BOTTOM
-            val navInsets = ViewCompat.getRootWindowInsets(unifiedBar)
-                ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: 0
-            params.y = unifiedBar.height + navInsets + dp(14)
+            val rootView = findViewById<View>(R.id.rootContainer)
+            val navInsets = ViewCompat.getRootWindowInsets(rootView)
+                ?.getInsets(WindowInsetsCompat.Type.systemBars())?.bottom ?: lastSysBottom
+            val isTop = AppSettings.toolbarPosition(this@MainActivity) == "top"
+            val barOffset = if (isTop) 0 else unifiedBar.height
+            params.y = barOffset + navInsets + dp(12)
             attributes = params
         }
 
         val list = view.findViewById<RecyclerView>(R.id.tabsList)
         list.layoutManager = LinearLayoutManager(this)
-        val maxH = (resources.displayMetrics.heightPixels * 0.48f).toInt()
+        val windowH = findViewById<View>(R.id.rootContainer).height
+            .takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
+        val maxH = (windowH * 0.48f).toInt()
         list.post {
             if (list.height > maxH) {
                 val lp = list.layoutParams
@@ -1685,7 +1815,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         dialog.show()
-        dialog.window?.decorView?.setPadding(dp(8), 0, dp(8), 0)
+        dialog.window?.decorView?.setPadding(0, 0, 0, 0)
     }
 
 
@@ -2091,13 +2221,22 @@ class MainActivity : AppCompatActivity() {
                     TileVH(LayoutInflater.from(parent.context).inflate(R.layout.item_menu_tile, parent, false))
                 override fun onBindViewHolder(h: TileVH, pos: Int) {
                     val spec = items[pos]
-                    h.icon.setImageResource(spec.iconRes)
-                    h.label.setText(spec.labelRes)
-                    if (spec.id == "text_size") {
-                        h.value.text = "${AppSettings.textZoom(h.itemView.context)}%"
-                        h.value.visibility = View.VISIBLE
-                    } else {
-                        h.value.visibility = View.GONE
+                    val ctx = h.itemView.context
+                    h.value.visibility = View.GONE
+                    when (spec.id) {
+                        "text_size" -> {
+                            h.icon.setImageResource(spec.iconRes)
+                            h.label.text = "${AppSettings.textZoom(ctx)}%"
+                        }
+                        "adblock" -> {
+                            val blocking = AppSettings.blockAds(ctx)
+                            h.icon.setImageResource(if (blocking) R.drawable.ic_block_off else R.drawable.ic_shield)
+                            h.label.setText(if (blocking) R.string.adblock_disable else R.string.adblock_enable)
+                        }
+                        else -> {
+                            h.icon.setImageResource(spec.iconRes)
+                            h.label.setText(spec.labelRes)
+                        }
                     }
                     h.itemView.alpha = if (spec.webPageOnly && !isWeb) 0.35f else 1.0f
                     h.itemView.setOnClickListener { onAction(spec) }

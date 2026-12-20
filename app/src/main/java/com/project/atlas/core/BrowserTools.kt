@@ -14,6 +14,9 @@ import android.app.DownloadManager
 import android.os.Environment
 import android.webkit.CookieManager
 import android.webkit.URLUtil
+import com.project.atlas.data.DownloadRecord
+import com.project.atlas.data.DownloadStatus
+import com.project.atlas.data.DownloadStore
 import android.webkit.WebView
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
@@ -180,19 +183,46 @@ object BrowserTools {
         userAgent: String? = null,
         referer: String? = null
     ): Boolean {
+        val cleanUrl = url.trim()
+        val lower = cleanUrl.lowercase(Locale.ROOT)
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+            Toast.makeText(context, "Link não suportado pelo gerenciador (ex.: blob/data)", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        if (lower.contains(".m3u8")) {
+            Toast.makeText(context, "Stream HLS (.m3u8): use player externo ou copie o link", Toast.LENGTH_SHORT).show()
+            return false
+        }
         return try {
-            val fname = URLUtil.guessFileName(url, null, mimeType)
-            val req = DownloadManager.Request(Uri.parse(url))
-                .setMimeType(mimeType)
+            val safeMime = mimeType.ifBlank { "application/octet-stream" }
+            val fname = URLUtil.guessFileName(cleanUrl, null, safeMime)
+            val req = DownloadManager.Request(Uri.parse(cleanUrl))
+                .setMimeType(safeMime)
                 .setTitle(fname)
+                .setAllowedNetworkTypes(
+                    DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE
+                )
+                .setAllowedOverMetered(true)
+                .setAllowedOverRoaming(true)
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname)
-            val cookies = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+            val cookies = runCatching { CookieManager.getInstance().getCookie(cleanUrl) }.getOrNull()
             if (!cookies.isNullOrBlank()) req.addRequestHeader("Cookie", cookies)
             if (!userAgent.isNullOrBlank()) req.addRequestHeader("User-Agent", userAgent)
             if (!referer.isNullOrBlank()) req.addRequestHeader("Referer", referer)
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            dm.enqueue(req)
+            val id = dm.enqueue(req)
+            DownloadStore.record(
+                context,
+                DownloadRecord(
+                    id = id,
+                    filename = fname,
+                    url = cleanUrl,
+                    mimeType = safeMime,
+                    sizeBytes = -1L,
+                    status = DownloadStatus.PENDING
+                )
+            )
             Toast.makeText(context, "Download iniciado: $fname", Toast.LENGTH_SHORT).show()
             true
         } catch (_: Exception) {

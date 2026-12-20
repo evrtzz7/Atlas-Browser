@@ -4,18 +4,20 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
+    <!-- Minimalist ghost outline (Via Browser 7.6.1 style) -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M3,12 L21,12 M5.5,12 L7.2,6.5 C7.5,5.6 8.3,5 9.2,5 L14.8,5 C15.7,5 16.5,5.6 16.8,6.5 L18.5,12"
-        android:strokeColor="@color/icon_tint"
-        android:strokeWidth="1.7"
+        android:pathData="M5.5,18.2 L5.5,10.5 A6.5,6.5 0 0,1 18.5,10.5 L18.5,18.2 C18.5,19 17.5,19.4 16.9,18.9 L15.8,17.8 C15.3,17.3 14.5,17.3 14,17.8 L12.7,19.1 C12.3,19.5 11.7,19.5 11.3,19.1 L10,17.8 C9.5,17.3 8.7,17.3 8.2,17.8 L7.1,18.9 C6.5,19.4 5.5,19 5.5,18.2 Z"
+        android:strokeColor="#E6FFFFFF"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.65" />
+    <!-- Ghost eyes -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M8,14.5 A2.5,2.5 0 1 1 8,19.5 A2.5,2.5 0 1 1 8,14.5 Z M16,14.5 A2.5,2.5 0 1 1 16,19.5 A2.5,2.5 0 1 1 16,14.5 Z M10.5,17 L13.5,17"
-        android:strokeColor="@color/icon_tint"
-        android:strokeWidth="1.7"
+        android:pathData="M9.6,10.3 L9.6,12.2 M14.4,10.3 L14.4,12.2"
+        android:strokeColor="#E6FFFFFF"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.7" />
 </vector>

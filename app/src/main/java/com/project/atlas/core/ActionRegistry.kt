@@ -102,7 +102,7 @@ object ActionRegistry {
         // Ações de recurso
         BrowserAction(BOOKMARKS, "Abrir favoritos", ActionGroup.FEATURE, R.drawable.ic_bookmark),
         BrowserAction(HISTORY, "Abrir histórico", ActionGroup.FEATURE, R.drawable.ic_history),
-        BrowserAction(TABS_PANEL, "Show tabs panel", ActionGroup.FEATURE, R.drawable.ic_tabs),
+        BrowserAction(TABS_PANEL, "Mostrar painel de abas", ActionGroup.FEATURE, R.drawable.ic_tabs),
         BrowserAction(DOWNLOADS, "Abrir downloads", ActionGroup.FEATURE, R.drawable.ic_download),
         BrowserAction(SETTINGS, "Abrir configurações", ActionGroup.FEATURE, R.drawable.ic_settings),
         BrowserAction(FIND_IN_PAGE, "Localizar na página", ActionGroup.FEATURE, R.drawable.ic_find),

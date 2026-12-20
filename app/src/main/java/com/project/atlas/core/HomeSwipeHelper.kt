@@ -11,15 +11,23 @@ import com.project.atlas.ui.EdgeSwipeIndicatorView
 import kotlin.math.abs
 
 /**
- * Helper central de gestos de navegação e Home (00:03–00:08, 00:40–00:44 e 01:46–01:55):
- * 1. **Swipe para cima** na área da Home -> `onOpenOmnibox()`
- * 2. **Swipe para baixo** na `omniboxOverlay` -> `onCloseOmnibox()`
- * 3. **Edge swipe** na borda esquerda/direita (`<= 28dp`) -> `onGoBack()` / `onGoForward()`,
- *    respeitando `ActionRegistry.isEdgeBackForwardEnabled(context)` e com feedback visual
- *    em [EdgeSwipeIndicatorView].
+ * Helper central de gestos de navegação, Home e Web Pull-Down-to-Search:
+ * 1. **Arrastar para BAIXO na Home (`about:home`)** (`dy > 44dp` ou fling `> 650dp/s`) -> `onOpenOmnibox()`
+ *    com haptic `CLOCK_TICK`.
+ * 2. **Arrastar para CIMA na Home (`about:home`)** (`dy < -56dp` ou fling `< -700dp/s`) -> `onOpenOmnibox()`
+ *    com haptic `CLOCK_TICK` (mantido sem conflito com o gesto para baixo).
+ * 3. **Pull-down na página web no topo** (`canWebScrollUp() == false` / `scrollY == 0`,
+ *    `dy > 64dp` ou fling `> 700dp/s`) -> `onOpenOmnibox()` com haptic `CLOCK_TICK`,
+ *    sem bloquear o scroll normal quando o usuário está no meio da página.
+ * 4. **Arrastar para BAIXO na `omniboxOverlay`** (`dy > 48dp` ou fling `> 700dp/s`) -> `onCloseOmnibox()`
+ *    (fecha teclado + overlay).
+ * 5. **Edge swipe** na borda esquerda/direita (`<= 36dp`, trigger `56dp`, fling `550dp/s`) ->
+ *    `onGoBack()` / `onGoForward()`, respeitando `ActionRegistry.isEdgeBackForwardEnabled(context)`
+ *    e com feedback visual em [EdgeSwipeIndicatorView].
  *
  * Projetado para coexistir sem conflito com:
- * - Scroll vertical da WebView (aborta tracking horizontal se `|dy| > |dx| * 1.15f`).
+ * - Scroll vertical da WebView (aborta tracking horizontal se `|dy| > |dx| * 1.15f`;
+ *   aborta `WEB_PULL_DOWN_SEARCH` se `canWebScrollUp()` for `true` ou se `dy < -touchSlop`).
  * - Swipe horizontal/vertical na `unifiedBar` (ignora toques iniciados dentro de `barView`).
  * - Multi-touch / pinch-to-zoom (cancela ao detectar segundo dedo `ACTION_POINTER_DOWN`).
  */
@@ -36,23 +44,35 @@ class HomeSwipeHelper(
     private val onOpenOmnibox: () -> Unit,
     private val onCloseOmnibox: () -> Unit,
     private val onGoBack: () -> Unit,
-    private val onGoForward: () -> Unit
+    private val onGoForward: () -> Unit,
+    private val canWebScrollUp: () -> Boolean = { false }
 ) {
 
     private enum class Mode {
         NONE,
         EDGE_BACK,
         EDGE_FORWARD,
-        HOME_SWIPE_UP,
+        HOME_VERTICAL,
+        WEB_PULL_DOWN_SEARCH,
         OMNIBOX_SWIPE_DOWN
     }
 
     private val density = context.resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
-    private val edgeZonePx = dp(28f)
-    private val edgeTriggerDistancePx = dp(72f)
-    private val edgeFlingVelocityPx = dp(650f)
+
+    // Edge swipe (responsividade calibrada estilo Via)
+    private val edgeZonePx = dp(36f)
+    private val edgeTriggerDistancePx = dp(56f)
+    private val edgeFlingVelocityPx = dp(550f)
+
+    // Gestos verticais da Home e Pull-down-to-search da WebView
+    private val homeSwipeDownThresholdPx = dp(44f)
     private val homeSwipeUpThresholdPx = dp(56f)
+    private val homeFlingDownVelocityPx = dp(650f)
+    private val webPullDownThresholdPx = dp(64f)
+    private val webPullDownFlingVelocityPx = dp(700f)
+
+    // Fechamento da Omnibox e fling vertical padrão
     private val omniboxDismissThresholdPx = dp(48f)
     private val verticalFlingVelocityPx = dp(700f)
 
@@ -104,7 +124,7 @@ class HomeSwipeHelper(
                 val screenWidth = context.resources.displayMetrics.widthPixels.toFloat()
                 val edgeEnabled = ActionRegistry.isEdgeBackForwardEnabled(context)
 
-                // 2) Edge swipe na borda esquerda/direita (<= 28dp)
+                // 2) Edge swipe na borda esquerda/direita (<= 36dp)
                 if (edgeEnabled && startX <= edgeZonePx) {
                     mode = Mode.EDGE_BACK
                     obtainVelocityTracker(ev)
@@ -116,9 +136,16 @@ class HomeSwipeHelper(
                     return false
                 }
 
-                // 3) Home visível: swipe para cima abre Omnibox
+                // 3) Home visível: arrastar para BAIXO (ou para CIMA) abre Omnibox
                 if (isHomeVisible()) {
-                    mode = Mode.HOME_SWIPE_UP
+                    mode = Mode.HOME_VERTICAL
+                    obtainVelocityTracker(ev)
+                    return false
+                }
+
+                // 4) Página web no topo (scrollY == 0): puxar para baixo abre Omnibox
+                if (!canWebScrollUp()) {
+                    mode = Mode.WEB_PULL_DOWN_SEARCH
                     obtainVelocityTracker(ev)
                     return false
                 }
@@ -146,7 +173,8 @@ class HomeSwipeHelper(
 
                 when (mode) {
                     Mode.EDGE_BACK, Mode.EDGE_FORWARD -> return handleEdgeMove(ev, dx, dy, dispatchCancel)
-                    Mode.HOME_SWIPE_UP -> return handleHomeMove(ev, dx, dy, dispatchCancel)
+                    Mode.HOME_VERTICAL -> return handleHomeMove(ev, dx, dy, dispatchCancel)
+                    Mode.WEB_PULL_DOWN_SEARCH -> return handleWebPullDownMove(ev, dx, dy, dispatchCancel)
                     Mode.OMNIBOX_SWIPE_DOWN -> return handleOmniboxMove(ev, dx, dy, dispatchCancel)
                     Mode.NONE -> return false
                 }
@@ -182,25 +210,54 @@ class HomeSwipeHelper(
                     return true
                 }
 
-                // Caso o usuário tenha feito um fling vertical rápido antes de atingir o limiar de distância
-                if (!wasConsumed && currentMode == Mode.HOME_SWIPE_UP) {
+                // Fling vertical rápido antes de atingir o limiar de distância
+                if (!wasConsumed) {
                     val dy = ev.rawY - startY
                     val dx = ev.rawX - startX
-                    if (dy < -touchSlop * 2f && abs(dy) > abs(dx) * 1.4f && vy < -verticalFlingVelocityPx) {
-                        resetTracking(hideIndicator = false)
-                        sendCancel(ev, dispatchCancel)
-                        indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                        onOpenOmnibox()
-                        return true
-                    }
-                } else if (!wasConsumed && currentMode == Mode.OMNIBOX_SWIPE_DOWN) {
-                    val dy = ev.rawY - startY
-                    val dx = ev.rawX - startX
-                    if (dy > touchSlop * 2f && abs(dy) > abs(dx) * 1.4f && vy > verticalFlingVelocityPx) {
-                        resetTracking(hideIndicator = false)
-                        sendCancel(ev, dispatchCancel)
-                        onCloseOmnibox()
-                        return true
+                    when (currentMode) {
+                        Mode.HOME_VERTICAL -> {
+                            val isDownFling = dy > touchSlop * 2f &&
+                                abs(dy) > abs(dx) * 1.4f &&
+                                vy > homeFlingDownVelocityPx
+                            val isUpFling = dy < -touchSlop * 2f &&
+                                abs(dy) > abs(dx) * 1.4f &&
+                                vy < -verticalFlingVelocityPx
+                            if (isDownFling || isUpFling) {
+                                resetTracking(hideIndicator = false)
+                                sendCancel(ev, dispatchCancel)
+                                indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onOpenOmnibox()
+                                return true
+                            }
+                        }
+
+                        Mode.WEB_PULL_DOWN_SEARCH -> {
+                            if (!canWebScrollUp() &&
+                                dy > touchSlop * 2f &&
+                                abs(dy) > abs(dx) * 1.4f &&
+                                vy > webPullDownFlingVelocityPx
+                            ) {
+                                resetTracking(hideIndicator = false)
+                                sendCancel(ev, dispatchCancel)
+                                indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                onOpenOmnibox()
+                                return true
+                            }
+                        }
+
+                        Mode.OMNIBOX_SWIPE_DOWN -> {
+                            if (dy > touchSlop * 2f &&
+                                abs(dy) > abs(dx) * 1.4f &&
+                                vy > verticalFlingVelocityPx
+                            ) {
+                                resetTracking(hideIndicator = false)
+                                sendCancel(ev, dispatchCancel)
+                                onCloseOmnibox()
+                                return true
+                            }
+                        }
+
+                        else -> Unit
                     }
                 }
 
@@ -290,13 +347,51 @@ class HomeSwipeHelper(
         val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
         if (!movedEnough) return false
 
-        // Se o gesto for para baixo ou horizontal, libera para a Home/RecyclerView
-        if (dy > touchSlop || abs(dx) > abs(dy) * 1.2f) {
+        // Se o gesto for predominantemente horizontal, libera para a Home/RecyclerView
+        if (abs(dx) > abs(dy) * 1.2f) {
             resetTracking(hideIndicator = false)
             return false
         }
 
+        // Arrastar para BAIXO na Home (dy > 44dp) -> abre Omnibox
+        if (dy > homeSwipeDownThresholdPx && abs(dy) > abs(dx) * 1.3f) {
+            consumed = true
+            sendCancel(ev, dispatchCancel)
+            indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onOpenOmnibox()
+            return true
+        }
+
+        // Arrastar para CIMA na Home (dy < -56dp) -> também abre Omnibox sem conflito
         if (dy < -homeSwipeUpThresholdPx && abs(dy) > abs(dx) * 1.3f) {
+            consumed = true
+            sendCancel(ev, dispatchCancel)
+            indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onOpenOmnibox()
+            return true
+        }
+
+        return false
+    }
+
+    private fun handleWebPullDownMove(
+        ev: MotionEvent,
+        dx: Float,
+        dy: Float,
+        dispatchCancel: (MotionEvent) -> Unit
+    ): Boolean {
+        if (consumed) return true
+        val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
+        if (!movedEnough) return false
+
+        // Se a página já rolou, usuário está rolando para cima (dy < -touchSlop) ou gesto horizontal:
+        // libera imediatamente para não bloquear o scroll normal da WebView.
+        if (canWebScrollUp() || dy < -touchSlop || abs(dx) > abs(dy) * 1.2f) {
+            resetTracking(hideIndicator = false)
+            return false
+        }
+
+        if (dy > webPullDownThresholdPx && abs(dy) > abs(dx) * 1.35f) {
             consumed = true
             sendCancel(ev, dispatchCancel)
             indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

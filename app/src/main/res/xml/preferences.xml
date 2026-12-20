@@ -17,7 +17,7 @@
         <EditTextPreference
             android:key="home_url"
             android:title="Página inicial"
-            android:defaultValue="atlas://home"
+            android:defaultValue="about:home"
             app:useSimpleSummaryProvider="true" />
         <SwitchPreferenceCompat
             android:key="gesture_nav"

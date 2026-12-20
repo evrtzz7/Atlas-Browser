@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.LayoutInflater
@@ -149,9 +151,25 @@ class DownloadsActivity : AppCompatActivity() {
         reloadData()
     }
 
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val refreshRunnable = object : Runnable {
+        override fun run() {
+            reloadData()
+            if (allRecords.any { it.status == DownloadStatus.PENDING || it.status == DownloadStatus.RUNNING }) {
+                refreshHandler.postDelayed(this, 1500L)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
-        reloadData()
+        refreshHandler.removeCallbacks(refreshRunnable)
+        refreshHandler.post(refreshRunnable)
+    }
+
+    override fun onPause() {
+        refreshHandler.removeCallbacks(refreshRunnable)
+        super.onPause()
     }
 
     private fun recordKey(r: DownloadRecord): String = "${r.id}_${r.timestamp}_${r.url}"

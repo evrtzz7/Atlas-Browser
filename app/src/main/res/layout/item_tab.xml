@@ -18,7 +18,7 @@
         android:layout_height="18dp"
         android:contentDescription="@null"
         android:src="@drawable/ic_globe"
-        app:tint="@color/text_secondary" />
+        app:tint="#B3FFFFFF" />
 
     <TextView
         android:id="@+id/tabItemTitle"
@@ -28,7 +28,7 @@
         android:layout_weight="1"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/text_primary"
+        android:textColor="#E6FFFFFF"
         android:textSize="14sp" />
 
     <ImageButton
@@ -39,5 +39,5 @@
         android:contentDescription="@string/close_tab"
         android:padding="9dp"
         android:src="@drawable/ic_close"
-        app:tint="@color/text_secondary" />
+        app:tint="#B3FFFFFF" />
 </LinearLayout>
