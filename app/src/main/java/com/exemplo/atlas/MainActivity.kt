@@ -27,7 +27,6 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageButton
@@ -140,7 +139,7 @@ class MainActivity : AppCompatActivity() {
         tabCount = findViewById(R.id.tabCount)
         btnMenu = findViewById(R.id.btnMenu)
 
-        defaultUserAgent = WebSettings.getDefaultUserAgent(this)
+        defaultUserAgent = runCatching { WebSettings.getDefaultUserAgent(this) }.getOrDefault("")
         AdBlocker.syncFromPrefs(this)
         setupHomeView()
         setupInsets()
@@ -381,7 +380,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 WebViewCompat.setProfile(wv, PRIVATE_PROFILE_NAME)
                 true
-            } catch (_: IllegalStateException) {
+            } catch (_: Exception) {
                 false
             }
         } else false
@@ -601,7 +600,7 @@ class MainActivity : AppCompatActivity() {
         s.userAgentString = if (AppSettings.desktopMode(this)) AppSettings.DESKTOP_UA else defaultUserAgent
         if (isPrivate) s.cacheMode = WebSettings.LOAD_NO_CACHE
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-            WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, AppSettings.algorithmicDark(this))
+            runCatching { WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, AppSettings.algorithmicDark(this)) }
         }
     }
 
@@ -761,7 +760,7 @@ class MainActivity : AppCompatActivity() {
             val priv = openTab(AppSettings.homeUrl(this), true)
             if (!priv.usesIsolatedProfile) toast(R.string.incognito_note)
         }
-        view.findViewById<Button>(R.id.btnCloseCurrentTab).setOnClickListener {
+        view.findViewById<View>(R.id.btnCloseCurrentTab).setOnClickListener {
             dialog.dismiss()
             current?.let { closeTab(it) }
         }
