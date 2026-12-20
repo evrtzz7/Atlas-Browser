@@ -57,5 +57,11 @@
             android:label="@string/data_hub_title"
             android:parentActivityName=".MainActivity" />
 
+        <activity
+            android:name=".ResourceDetectorActivity"
+            android:exported="false"
+            android:label="@string/resource_detector"
+            android:parentActivityName=".MainActivity" />
+
     </application>
 </manifest>

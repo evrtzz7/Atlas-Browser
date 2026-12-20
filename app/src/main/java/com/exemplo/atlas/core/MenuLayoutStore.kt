@@ -45,14 +45,16 @@ object MenuLayoutStore {
         MenuActionSpec("print_pdf", R.string.print_pdf, R.drawable.ic_print, webPageOnly = true),
         MenuActionSpec("share", R.string.share, R.drawable.ic_share, webPageOnly = true),
         MenuActionSpec("open_external", R.string.open_external, R.drawable.ic_open_external, webPageOnly = true),
+        MenuActionSpec("add_favorite", R.string.add_favorite, R.drawable.ic_bookmark),
+        MenuActionSpec("fullscreen", R.string.fullscreen, R.drawable.ic_fullscreen),
         MenuActionSpec("clear_data", R.string.clear_data, R.drawable.ic_delete)
     )
 
     val DEFAULT_ACTIVE = listOf(
         "settings", "bookmarks", "add_bookmark", "downloads", "history",
         "user_agent", "desktop", "orientation", "text_size", "resources",
-        "site_settings", "translate", "qr", "adblock", "view_source",
-        "add_home", "incognito", "dark_mode", "reader", "clear_data"
+        "site_settings", "add_favorite", "translate", "qr", "adblock",
+        "view_source", "add_home", "fullscreen", "incognito", "dark_mode"
     )
 
     private val byId = CATALOG.associateBy { it.id }

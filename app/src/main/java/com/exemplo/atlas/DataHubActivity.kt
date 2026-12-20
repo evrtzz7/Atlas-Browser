@@ -104,7 +104,20 @@ class DataHubActivity : AppCompatActivity() {
             }
         }
         findViewById<TextView>(R.id.btnBatchDelete).setOnClickListener {
-            deleteSelected()
+            if (activeTab == TAB_HISTORY && selectedIds.isEmpty()) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.delete_all)
+                    .setMessage("Limpar todo o histórico de navegação?")
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.delete_all) { _, _ ->
+                        Store.clearHistory(this)
+                        toggleEditMode(false)
+                        Toast.makeText(this, "Histórico limpo", Toast.LENGTH_SHORT).show()
+                    }
+                    .show()
+            } else {
+                deleteSelected()
+            }
         }
         findViewById<TextView>(R.id.btnBatchDone).setOnClickListener {
             toggleEditMode(false)
@@ -117,7 +130,9 @@ class DataHubActivity : AppCompatActivity() {
         activeTab = tab
         selectedIds.clear()
         editMode = false
-        hubEditBar.visibility = View.GONE
+        hubEditBar.visibility = if (tab == TAB_HISTORY) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.btnBatchOpen).visibility = if (tab == TAB_HISTORY) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.btnBatchDelete).text = if (tab == TAB_HISTORY) getString(R.string.delete_all) else getString(R.string.delete)
         btnHubEdit.text = getString(R.string.edit)
         btnHubAdd.visibility = if (tab == TAB_BOOKMARKS) View.VISIBLE else View.GONE
 
@@ -133,7 +148,7 @@ class DataHubActivity : AppCompatActivity() {
     private fun toggleEditMode(enabled: Boolean) {
         editMode = enabled
         selectedIds.clear()
-        hubEditBar.visibility = if (enabled) View.VISIBLE else View.GONE
+        hubEditBar.visibility = if (enabled || activeTab == TAB_HISTORY) View.VISIBLE else View.GONE
         btnHubEdit.text = if (enabled) getString(R.string.done) else getString(R.string.edit)
         renderList()
     }

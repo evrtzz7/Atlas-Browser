@@ -12,6 +12,7 @@ class BrowserTab(
     var title: String = "Atlas"
     var url: String = UrlUtils.HOME_URL
     var readerMode: Boolean = false
+    var isLoading: Boolean = false
     @Volatile
     var host: String = ""
 }

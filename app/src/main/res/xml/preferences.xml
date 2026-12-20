@@ -85,6 +85,16 @@
             android:summary="Permite pinça mesmo em sites que bloqueiam"
             android:defaultValue="false" />
         <SwitchPreferenceCompat
+            android:key="auto_show_detector"
+            android:title="Mostrar botão do detector automaticamente"
+            android:summary="Exibe atalho discreto quando mídia for detectada"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="disable_predictive_back"
+            android:title="Disable predictive back gesture"
+            android:summary="Usa comportamento clássico ao voltar"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
             android:key="web_debug_enabled"
             android:title="Depuração de página da web"
             android:summary="Habilita inspeção remota via Chrome DevTools"

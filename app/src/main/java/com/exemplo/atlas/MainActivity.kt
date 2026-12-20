@@ -36,6 +36,10 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import com.google.android.material.snackbar.Snackbar
+import androidx.core.view.WindowInsetsControllerCompat
+import android.webkit.SslErrorHandler
+import android.net.http.SslError
 import android.webkit.WebViewClient
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -109,6 +113,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var urlLeadingIcon: ImageView
     private lateinit var urlDisplay: TextView
     private lateinit var adblockCountBadge: TextView
+    private lateinit var btnStopReload: ImageButton
+    private lateinit var btnDetectorPill: TextView
+    private lateinit var btnExitFullscreen: TextView
+    private var isFullscreen = false
     private lateinit var btnTabs: FrameLayout
     private lateinit var tabCountText: TextView
     private lateinit var btnMenu: ImageButton
@@ -142,6 +150,13 @@ class MainActivity : AppCompatActivity() {
     private var defaultBarColor = 0
 
     private lateinit var ttsController: TtsReaderController
+
+    private val resourceDetectorLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val playUrl = result.data?.getStringExtra(ResourceDetectorActivity.EXTRA_PLAY_URL)
+        if (!playUrl.isNullOrBlank()) loadInCurrentTab(playUrl)
+    }
 
     private val dataHubLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -257,6 +272,15 @@ class MainActivity : AppCompatActivity() {
         urlLeadingIcon = findViewById(R.id.urlLeadingIcon)
         urlDisplay = findViewById(R.id.urlDisplay)
         adblockCountBadge = findViewById(R.id.adblockCountBadge)
+        btnStopReload = findViewById(R.id.btnStopReload)
+        btnDetectorPill = findViewById(R.id.btnDetectorPill)
+        btnExitFullscreen = findViewById(R.id.btnExitFullscreen)
+        btnStopReload.setOnClickListener {
+            val t = currentTab() ?: return@setOnClickListener
+            if (t.isLoading) t.webView.stopLoading() else t.webView.reload()
+        }
+        btnDetectorPill.setOnClickListener { showResourcesDialog() }
+        btnExitFullscreen.setOnClickListener { toggleFullscreen(false) }
         btnTabs = findViewById(R.id.btnTabs)
         tabCountText = findViewById(R.id.tabCountText)
         btnMenu = findViewById(R.id.btnMenu)
@@ -412,8 +436,8 @@ class MainActivity : AppCompatActivity() {
         var downX = 0f
         var downY = 0f
         val swipeThreshold = dp(48).toFloat()
-        unifiedBar.setOnTouchListener { _, ev ->
-            if (!AppSettings.gestureNav(this)) return@setOnTouchListener false
+        val barTouchListener = View.OnTouchListener { _, ev ->
+            if (!AppSettings.gestureNav(this)) return@OnTouchListener false
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; false }
                 MotionEvent.ACTION_UP -> {
@@ -428,7 +452,7 @@ class MainActivity : AppCompatActivity() {
                             true
                         }
                         dy < -swipeThreshold && abs(dy) > abs(dx) * 1.4f -> {
-                            showTabsSheet()
+                            openOmnibox()
                             true
                         }
                         else -> false
@@ -437,6 +461,8 @@ class MainActivity : AppCompatActivity() {
                 else -> false
             }
         }
+        unifiedBar.setOnTouchListener(barTouchListener)
+        urlPill.setOnTouchListener(barTouchListener)
     }
 
     private fun applyToolbarPreferences() {
@@ -469,7 +495,12 @@ class MainActivity : AppCompatActivity() {
         tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this)) View.VISIBLE else View.GONE
         refreshTabStrip()
         ViewCompat.requestApplyInsets(unifiedBar)
-        showUnifiedBar()
+        if (currentTab()?.url == UrlUtils.HOME_URL && !AppSettings.homeSearchVisible(this)) {
+            urlPill.visibility = View.INVISIBLE
+        } else {
+            urlPill.visibility = View.VISIBLE
+        }
+        if (!isFullscreen) showUnifiedBar()
     }
 
     private fun showUnifiedBar() {
@@ -547,6 +578,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    isFullscreen -> toggleFullscreen(false)
                     appearanceEditorDock.visibility == View.VISIBLE -> appearanceEditorDock.visibility = View.GONE
                     omniboxOverlay.visibility == View.VISIBLE -> closeOmnibox()
                     findBar.visibility == View.VISIBLE -> {
@@ -628,7 +660,10 @@ class MainActivity : AppCompatActivity() {
                 val pageHost = UrlUtils.extractHost(mainUrl)
                 val resolved = SiteSettingsStore.resolve(this@MainActivity, mainUrl)
                 val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost, request.isForMainFrame, tab.id)
-                NetworkLogStore.record(reqUrl, blocked)
+                NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"])
+                if (!blocked && tab == currentTab()) {
+                    runOnUiThread { updateDetectorPill() }
+                }
                 if (blocked) return AdBlocker.emptyResponse()
                 return null
             }
@@ -659,7 +694,9 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 val target = url.orEmpty()
                 tab.url = target
+                tab.isLoading = true
                 AdBlocker.resetTabCounter(tab.id)
+                NetworkLogStore.clearTab(tab.id)
                 if (tab == currentTab()) updateChrome()
                 if (AppSettings.webrtcBlock(this@MainActivity)) {
                     view?.evaluateJavascript(PrivacyScripts.WEBRTC_BLOCK_JS, null)
@@ -669,7 +706,11 @@ class MainActivity : AppCompatActivity() {
             override fun onPageFinished(view: WebView?, url: String?) {
                 val target = url.orEmpty()
                 tab.url = target
+                tab.isLoading = false
                 tab.title = view?.title?.ifBlank { target } ?: target
+                if (view != null && AppSettings.jsEnabled(this@MainActivity)) {
+                    view.evaluateJavascript(PrivacyScripts.MEDIA_DETECTOR_JS, null)
+                }
                 if (!tab.isPrivate && target.startsWith("http")) {
                     Store.addHistory(this@MainActivity, tab.title, target)
                 }
@@ -695,6 +736,14 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 if (tab == currentTab()) updateChrome()
+            }
+
+            override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
+                if (AppSettings.ignoreSslWarnings(this@MainActivity)) {
+                    handler?.proceed()
+                } else {
+                    handler?.cancel()
+                }
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
@@ -812,13 +861,16 @@ class MainActivity : AppCompatActivity() {
             urlDisplay.text = getString(R.string.home_page)
             urlLeadingIcon.setImageResource(R.drawable.ic_search)
             adblockCountBadge.visibility = View.GONE
+            btnStopReload.visibility = View.GONE
         } else {
             urlDisplay.text = when (AppSettings.urlContentMode(this)) {
                 "title" -> tab.title.ifBlank { UrlUtils.extractHost(tab.url) ?: tab.url }
                 "url" -> tab.url
                 else -> UrlUtils.extractHost(tab.url) ?: tab.url
             }
-            urlLeadingIcon.setImageResource(if (tab.url.startsWith("https://")) R.drawable.ic_lock else R.drawable.ic_search)
+            urlLeadingIcon.setImageResource(if (tab.url.startsWith("https://")) R.drawable.ic_shield else R.drawable.ic_search)
+            btnStopReload.visibility = View.VISIBLE
+            btnStopReload.setImageResource(if (tab.isLoading) R.drawable.ic_close else R.drawable.ic_refresh)
             val bc = AdBlocker.getTabBlockedCount(tab.id)
             if (bc > 0) {
                 adblockCountBadge.text = bc.toString()
@@ -827,6 +879,7 @@ class MainActivity : AppCompatActivity() {
                 adblockCountBadge.visibility = View.GONE
             }
         }
+        updateDetectorPill()
     }
 
     private fun updateTabCount() {
@@ -950,8 +1003,11 @@ class MainActivity : AppCompatActivity() {
             "adblock" -> {
                 val next = !AppSettings.blockAds(this)
                 AppSettings.setBlockAds(this, next)
-                Toast.makeText(this, if (next) "Bloqueador ativado" else "Bloqueador pausado", Toast.LENGTH_SHORT).show()
+                AdBlocker.syncFromPrefs(this)
+                showDarkSnackbar(getString(if (next) R.string.adblock_enabled_msg else R.string.adblock_disabled_msg))
             }
+            "add_favorite" -> showQuickAddFavoriteDialog(tab)
+            "fullscreen" -> toggleFullscreen(!isFullscreen)
             "view_source" -> loadInCurrentTab("view-source:${tab.url}")
             "add_home" -> pinCurrentShortcut(tab)
             "incognito" -> createTab(UrlUtils.HOME_URL, incognito = true, switchTo = true)
@@ -1037,21 +1093,88 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun updateDetectorPill() {
+        val tab = currentTab()
+        val show = tab != null && tab.url.startsWith("http") &&
+            AppSettings.autoShowDetector(this) &&
+            NetworkLogStore.mediaCount(tab.id) > 0 &&
+            !isFullscreen
+        if (show && tab != null) {
+            val count = NetworkLogStore.mediaCount(tab.id)
+            btnDetectorPill.text = "Recursos ($count)"
+            btnDetectorPill.visibility = View.VISIBLE
+        } else {
+            btnDetectorPill.visibility = View.GONE
+        }
+    }
+
+    private fun showDarkSnackbar(msg: String) {
+        val root = findViewById<View>(R.id.rootContainer)
+        val sb = Snackbar.make(root, msg, Snackbar.LENGTH_LONG)
+        sb.view.setBackgroundColor(Color.parseColor("#E61C1E22"))
+        val tv = sb.view.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)
+        tv?.setTextColor(Color.WHITE)
+        tv?.maxLines = 4
+        sb.setAnchorView(unifiedBar)
+        sb.show()
+    }
+
+    private fun toggleFullscreen(enable: Boolean) {
+        isFullscreen = enable
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (enable) {
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            unifiedBar.visibility = View.GONE
+            tabStripScroll.visibility = View.GONE
+            btnDetectorPill.visibility = View.GONE
+            btnExitFullscreen.visibility = View.VISIBLE
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+            unifiedBar.visibility = View.VISIBLE
+            btnExitFullscreen.visibility = View.GONE
+            applyToolbarPreferences()
+            updateDetectorPill()
+        }
+    }
+
+    private fun showQuickAddFavoriteDialog(tab: BrowserTab) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 12)
+        }
+        val titleIn = EditText(this).apply { hint = "Título"; if (tab.url.startsWith("http")) setText(tab.title) }
+        val urlIn = EditText(this).apply { hint = "https://"; if (tab.url.startsWith("http")) setText(tab.url) }
+        box.addView(titleIn); box.addView(urlIn)
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Add favorite")
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.ok) { _, _ ->
+                val raw = urlIn.text.toString().trim()
+                val u = UrlUtils.normalizeShortcutUrl(raw)
+                if (u != null) {
+                    val t = titleIn.text.toString().trim().ifBlank { UrlUtils.extractHost(u) ?: u }
+                    if (!Store.isBookmarked(this, u)) Store.toggleBookmark(this, t, u)
+                    Toast.makeText(this, "Favorito salvo", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
+    }
+
     private fun showResourcesDialog() {
-        val media = NetworkLogStore.snapshotMedia()
+        val tab = currentTab() ?: return
+        val media = NetworkLogStore.snapshotMedia(tab.id, includeImages = false)
         if (media.isEmpty()) {
-            Toast.makeText(this, "Nenhuma mídia detectada ainda", Toast.LENGTH_SHORT).show()
+            showDarkSnackbar(getString(R.string.no_resources_hint))
             return
         }
-        val labels = media.map { "[${it.kind}] ${it.host} — ${it.url.takeLast(36)}" }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Detector de recursos (${media.size})")
-            .setItems(labels) { _, which ->
-                copyText(media[which].url)
-                Toast.makeText(this, "URL copiada!", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        val i = Intent(this, ResourceDetectorActivity::class.java).apply {
+            putExtra(ResourceDetectorActivity.EXTRA_TAB_ID, tab.id)
+            putExtra(ResourceDetectorActivity.EXTRA_PAGE_URL, tab.url)
+            putExtra(ResourceDetectorActivity.EXTRA_USER_AGENT, tab.webView.settings.userAgentString)
+        }
+        resourceDetectorLauncher.launch(i)
     }
 
     private fun showNetworkLogDialog() {
@@ -1448,6 +1571,18 @@ class MainActivity : AppCompatActivity() {
                 addSliderRow("Opacidade da borda (%)", 100, AppSettings.searchBorderOpacityPct(this)) {
                     AppSettings.setSearchBorderOpacityPct(this, it); applyToolbarPreferences()
                 }
+                addChipButtonRow(listOf(
+                    "Estilo Pílula" to {
+                        AppSettings.setHomeSearchBarStyle(this, "pill")
+                        AppSettings.setSearchRadiusDp(this, 28)
+                        applyToolbarPreferences()
+                    },
+                    "Retângulo" to {
+                        AppSettings.setHomeSearchBarStyle(this, "rect")
+                        AppSettings.setSearchRadiusDp(this, 0)
+                        applyToolbarPreferences()
+                    }
+                ))
             }
             2 -> { // Fundo
                 addChipButtonRow(listOf(
@@ -1484,7 +1619,33 @@ class MainActivity : AppCompatActivity() {
             }
             else -> { // Avançado
                 addChipButtonRow(listOf(
-                    "Config. barras" to { startActivity(Intent(this, ToolbarSettingsActivity::class.java)) },
+                    (if (AppSettings.homeSearchVisible(this)) "Ocultar busca" else "Mostrar busca") to {
+                        AppSettings.setHomeSearchVisible(this, !AppSettings.homeSearchVisible(this))
+                        applyToolbarPreferences()
+                        renderAppearanceBody()
+                    },
+                    "CSS custom" to {
+                        val input = EditText(this).apply {
+                            setText(AppSettings.homeCustomCss(this@MainActivity))
+                            hint = "CSS opcional"
+                            minLines = 3
+                        }
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle("Adicionar CSS personalizado")
+                            .setView(input)
+                            .setPositiveButton(R.string.ok) { _, _ ->
+                                AppSettings.setHomeCustomCss(this, input.text.toString())
+                                Toast.makeText(this, "CSS salvo", Toast.LENGTH_SHORT).show()
+                            }
+                            .show()
+                    }
+                ))
+                addChipButtonRow(listOf(
+                    "Limpar ícones" to {
+                        WallpaperManager.evict()
+                        refreshWallpaper()
+                        Toast.makeText(this, "Cache de ícones limpo", Toast.LENGTH_SHORT).show()
+                    },
                     "Redefinir visual" to {
                         AppSettings.resetAppearance(this)
                         refreshWallpaper()
@@ -1506,6 +1667,13 @@ class MainActivity : AppCompatActivity() {
                 SiteSettingsStore.addCosmeticRule(activity, host, selector)
                 Toast.makeText(activity, "Regra salva: $selector", Toast.LENGTH_SHORT).show()
             }
+        }
+
+        @JavascriptInterface
+        fun onMediaDetected(url: String, kind: String) {
+            val tabId = activity.currentTab()?.id ?: return
+            NetworkLogStore.recordMedia(url, tabId, kindHint = kind, source = "dom")
+            activity.runOnUiThread { activity.updateDetectorPill() }
         }
     }
 
@@ -1580,6 +1748,12 @@ class MainActivity : AppCompatActivity() {
                     val spec = items[pos]
                     h.icon.setImageResource(spec.iconRes)
                     h.label.setText(spec.labelRes)
+                    if (spec.id == "text_size") {
+                        h.value.text = "${AppSettings.textZoom(h.itemView.context)}%"
+                        h.value.visibility = View.VISIBLE
+                    } else {
+                        h.value.visibility = View.GONE
+                    }
                     h.itemView.alpha = if (spec.webPageOnly && !isWeb) 0.35f else 1.0f
                     h.itemView.setOnClickListener { onAction(spec) }
                 }
@@ -1591,6 +1765,7 @@ class MainActivity : AppCompatActivity() {
 
         class TileVH(v: View) : RecyclerView.ViewHolder(v) {
             val icon: ImageView = v.findViewById(R.id.menuTileIcon)
+            val value: TextView = v.findViewById(R.id.menuTileValue)
             val label: TextView = v.findViewById(R.id.menuTileLabel)
         }
     }

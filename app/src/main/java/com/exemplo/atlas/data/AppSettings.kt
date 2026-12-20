@@ -67,6 +67,21 @@ object AppSettings {
     fun setUrlContentMode(ctx: Context, v: String) { prefs(ctx).edit().putString("url_content_mode", v).apply() }
 
     // v0.9.2 Advanced toggles from Via video
+    fun autoShowDetector(ctx: Context): Boolean = prefs(ctx).getBoolean("auto_show_detector", true)
+    fun setAutoShowDetector(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("auto_show_detector", v).apply() }
+
+    fun disablePredictiveBack(ctx: Context): Boolean = prefs(ctx).getBoolean("disable_predictive_back", false)
+    fun setDisablePredictiveBack(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("disable_predictive_back", v).apply() }
+
+    fun homeSearchVisible(ctx: Context): Boolean = prefs(ctx).getBoolean("home_search_visible", true)
+    fun setHomeSearchVisible(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("home_search_visible", v).apply() }
+
+    fun homeCustomCss(ctx: Context): String = prefs(ctx).getString("home_custom_css", "") ?: ""
+    fun setHomeCustomCss(ctx: Context, v: String) { prefs(ctx).edit().putString("home_custom_css", v).apply() }
+
+    fun homeSearchBarStyle(ctx: Context): String = prefs(ctx).getString("home_search_bar_style", "pill") ?: "pill"
+    fun setHomeSearchBarStyle(ctx: Context, v: String) { prefs(ctx).edit().putString("home_search_bar_style", v).apply() }
+
     fun forceZoom(ctx: Context): Boolean = prefs(ctx).getBoolean("force_zoom", false)
     fun webDebugEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("web_debug_enabled", false)
     fun disableCustomTabs(ctx: Context): Boolean = prefs(ctx).getBoolean("disable_custom_tabs", false)
@@ -127,6 +142,9 @@ object AppSettings {
             .remove("home_shortcut_radius_pct")
             .remove("home_shortcut_text_only")
             .remove("home_shortcut_transparent")
+            .remove("home_search_visible")
+            .remove("home_custom_css")
+            .remove("home_search_bar_style")
             .apply()
     }
 

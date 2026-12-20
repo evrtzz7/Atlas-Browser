@@ -10,6 +10,10 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.app.DownloadManager
+import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.URLUtil
 import android.webkit.WebView
 import android.widget.HorizontalScrollView
 import android.widget.ScrollView
@@ -137,6 +141,64 @@ object BrowserTools {
         val clean = pageUrl?.trim().orEmpty()
         if (!clean.startsWith("http://") && !clean.startsWith("https://")) return null
         return "https://translate.google.com/translate?sl=auto&tl=${Uri.encode(targetLang)}&u=${Uri.encode(clean)}"
+    }
+
+
+    fun guessMimeType(item: MediaResource): String = when (item.ext.lowercase(Locale.ROOT)) {
+        "mp4", "m4v" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mkv" -> "video/x-matroska"
+        "mov" -> "video/quicktime"
+        "m3u8" -> "application/vnd.apple.mpegurl"
+        "mpd" -> "application/dash+xml"
+        "mp3" -> "audio/mpeg"
+        "m4a" -> "audio/mp4"
+        "ogg" -> "audio/ogg"
+        "flac" -> "audio/flac"
+        "wav" -> "audio/wav"
+        else -> if (item.kind == "AUDIO") "audio/*" else "video/*"
+    }
+
+    fun openExternalPlayer(activity: Activity, url: String, mimeType: String): Boolean {
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(url), mimeType)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            activity.startActivity(Intent.createChooser(intent, "Abrir com player"))
+            true
+        } catch (_: Exception) {
+            Toast.makeText(activity, "Nenhum player compatível encontrado", Toast.LENGTH_SHORT).show()
+            false
+        }
+    }
+
+    fun enqueueMediaDownload(
+        context: Context,
+        url: String,
+        mimeType: String,
+        userAgent: String? = null,
+        referer: String? = null
+    ): Boolean {
+        return try {
+            val fname = URLUtil.guessFileName(url, null, mimeType)
+            val req = DownloadManager.Request(Uri.parse(url))
+                .setMimeType(mimeType)
+                .setTitle(fname)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fname)
+            val cookies = runCatching { CookieManager.getInstance().getCookie(url) }.getOrNull()
+            if (!cookies.isNullOrBlank()) req.addRequestHeader("Cookie", cookies)
+            if (!userAgent.isNullOrBlank()) req.addRequestHeader("User-Agent", userAgent)
+            if (!referer.isNullOrBlank()) req.addRequestHeader("Referer", referer)
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.enqueue(req)
+            Toast.makeText(context, "Download iniciado: $fname", Toast.LENGTH_SHORT).show()
+            true
+        } catch (_: Exception) {
+            Toast.makeText(context, "Falha ao iniciar download", Toast.LENGTH_SHORT).show()
+            false
+        }
     }
 
     private fun copyText(context: Context, label: String, text: String): Boolean {

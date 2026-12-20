@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
     <string name="app_name">Atlas Browser</string>
-    <string name="app_version_label">0.9.2</string>
+    <string name="app_version_label">0.9.3</string>
     <string name="home_page">Página inicial</string>
     <string name="search_or_url">Pesquisar ou digitar endereço</string>
     <string name="settings">Ajustes</string>
@@ -86,4 +86,9 @@
     <string name="open">Abrir</string>
     <string name="delete">Excluir</string>
     <string name="empty_kaomoji">¯\_(ツ)_/¯</string>
+    <string name="fullscreen">Tela cheia</string>
+    <string name="delete_all">Excluir tudo</string>
+    <string name="adblock_enabled_msg">Bloqueio de anúncios está ativado</string>
+    <string name="adblock_disabled_msg">Bloqueio de anúncios está desativado</string>
+    <string name="no_resources_hint">A página não tem recursos. É mais fácil detectar arquivos de mídia enquanto a música ou o vídeo está sendo reproduzido. O detector de recursos não funciona em certos sites.</string>
 </resources>

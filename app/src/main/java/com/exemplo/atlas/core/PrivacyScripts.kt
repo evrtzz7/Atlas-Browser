@@ -73,6 +73,52 @@ object PrivacyScripts {
         })();
     """.trimIndent()
 
+
+    val MEDIA_DETECTOR_JS: String = """
+        (function(){
+          if (window.__atlas_media_hook) return;
+          window.__atlas_media_hook = true;
+          var seen = {};
+          function report(u, k) {
+            if (!u || typeof u !== 'string') return;
+            if (u.indexOf('blob:') === 0 || u.indexOf('data:') === 0) return;
+            if (seen[u]) return;
+            seen[u] = 1;
+            if (window.AtlasBridge && window.AtlasBridge.onMediaDetected) {
+              window.AtlasBridge.onMediaDetected(u, k || 'video');
+            }
+          }
+          function scan() {
+            var els = document.querySelectorAll('video, audio, video source, audio source');
+            for (var i = 0; i < els.length; i++) {
+              var el = els[i];
+              var tag = (el.tagName || '').toLowerCase();
+              var kind = (tag === 'audio' || (el.parentElement && el.parentElement.tagName.toLowerCase() === 'audio')) ? 'audio' : 'video';
+              report(el.currentSrc || el.src || el.getAttribute('src'), kind);
+            }
+          }
+          document.addEventListener('play', function(e){
+            var el = e.target;
+            if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO')) {
+              report(el.currentSrc || el.src, el.tagName.toLowerCase());
+            }
+          }, true);
+          document.addEventListener('loadedmetadata', function(e){
+            var el = e.target;
+            if (el && (el.tagName === 'VIDEO' || el.tagName === 'AUDIO')) {
+              report(el.currentSrc || el.src, el.tagName.toLowerCase());
+            }
+          }, true);
+          var timer = null;
+          var obs = new MutationObserver(function(){
+            if (timer) return;
+            timer = setTimeout(function(){ timer = null; scan(); }, 450);
+          });
+          if (document.documentElement) obs.observe(document.documentElement, { childList: true, subtree: true });
+          scan();
+        })();
+    """.trimIndent()
+
     fun cosmeticCssJs(selectors: List<String>): String {
         if (selectors.isEmpty()) return ""
         val joined = selectors.joinToString(",") { it.replace("'", "") }
