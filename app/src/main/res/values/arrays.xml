@@ -17,7 +17,7 @@
         <item>custom</item>
     </string-array>
     <string-array name="ua_preset_names">
-        <item>Android (Padrao)</item>
+        <item>Android (Padrão)</item>
         <item>Desktop Linux (Chrome)</item>
         <item>iPhone (Safari)</item>
         <item>Personalizado</item>

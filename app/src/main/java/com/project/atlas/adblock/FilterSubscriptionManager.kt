@@ -40,7 +40,9 @@ object FilterSubscriptionManager {
 
     private fun defaultSubs(): List<FilterSubscription> = listOf(
         FilterSubscription("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", false, isDefault = true),
-        FilterSubscription("easyprivacy", "EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", false, isDefault = true),
+        FilterSubscription("adguard_es_pt", "Adguard filter (Spanish/Portuguese)", "https://filters.adtidy.org/extension/ublock/filters/9.txt", false, isDefault = true),
+        FilterSubscription("easyprivacy", "Easylist Privacy", "https://easylist.to/easylist/easyprivacy.txt", false, isDefault = true),
+        FilterSubscription("easylist_warning", "Easylist Warning Removal", "https://easylist-downloads.adblockplus.org/antiadblockfilters.txt", false, isDefault = true),
         FilterSubscription("stevenblack", "StevenBlack Hosts", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", false, isDefault = true)
     )
 
@@ -147,7 +149,8 @@ object FilterSubscriptionManager {
 
     private fun reloadCached(ctx: Context): Int {
         val enabledSubs = listSubscriptions(ctx).filter { it.enabled }
-        if (enabledSubs.isEmpty()) {
+        val customRaw = com.project.atlas.data.AppSettings.adblockCustomFilters(ctx)
+        if (enabledSubs.isEmpty() && customRaw.isBlank()) {
             AdBlocker.clearSubscriptionRules()
             return 0
         }
@@ -156,6 +159,7 @@ object FilterSubscriptionManager {
             val f = cacheFile(ctx, sub.id)
             if (f.exists()) AdBlocker.parseFilterFile(f, merged)
         }
+        AdBlocker.parseCustomRules(customRaw, merged)
         AdBlocker.applySubscriptionRules(merged)
         return merged.ruleCount
     }

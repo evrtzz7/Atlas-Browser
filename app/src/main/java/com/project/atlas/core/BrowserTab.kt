@@ -7,7 +7,8 @@ class BrowserTab(
     val webView: WebView,
     val isPrivate: Boolean,
     val usesIsolatedProfile: Boolean = false,
-    val id: String = UUID.randomUUID().toString()
+    val id: String = UUID.randomUUID().toString(),
+    val openerTabId: String? = null
 ) {
     var title: String = "Atlas"
     var url: String = UrlUtils.HOME_URL

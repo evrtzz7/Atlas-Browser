@@ -49,7 +49,7 @@
             android:summary="Gerenciador integrado" />
         <ListPreference
             android:key="external_video_player"
-            android:title="Player de vídeo externo"
+            android:title="Reprodutor de vídeo externo"
             android:entries="@array/external_video_player_names"
             android:entryValues="@array/external_video_player_values"
             android:defaultValue="system_share"
@@ -60,7 +60,21 @@
         <SwitchPreferenceCompat
             android:key="block_ads"
             android:title="Bloqueio de anúncios"
+            android:summary="Ativado: 0 anúncios bloqueados, 0.0 MB economizados"
             android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="adblock_builtin_enabled"
+            android:title="Ativar filtros integrados"
+            android:summary="Filtros integrados só bloqueiam anúncios comuns"
+            android:defaultValue="true" />
+        <Preference
+            android:key="adblock_custom_filters"
+            android:title="Filtros personalizados"
+            android:summary="Incluindo filtros personalizados e anúncios marcados" />
+        <Preference
+            android:key="manage_filters_privacy"
+            android:title="Filtros assinados"
+            android:summary="Assine as listas de filtros do Adblock Plus" />
         <Preference
             android:key="adblock_stats"
             android:title="Estatísticas de bloqueio"
@@ -124,7 +138,7 @@
             android:defaultValue="false" />
         <SwitchPreferenceCompat
             android:key="disable_custom_tabs"
-            android:title="Desativar Custom Tabs"
+            android:title="Desativar abas personalizadas"
             android:defaultValue="false" />
         <SwitchPreferenceCompat
             android:key="ignore_ssl_warnings"
@@ -137,7 +151,7 @@
             android:summary="Assinaturas HTTPS (EasyList / hosts)" />
         <Preference
             android:key="manage_scripts"
-            android:title="Scripts (Userscripts)"
+            android:title="Scripts de usuário"
             android:summary="Com quarentena SHA-256 por segurança" />
         <Preference
             android:key="webdav_sync"
@@ -146,11 +160,11 @@
         <Preference
             android:key="export_backup"
             android:title="Exportar perfil JSON"
-            android:summary="Via Storage Access Framework" />
+            android:summary="Via seletor de arquivos do sistema" />
         <Preference
             android:key="import_backup"
             android:title="Importar perfil JSON"
-            android:summary="Restaurar backup local" />
+            android:summary="Restaurar cópia de segurança local" />
     </PreferenceCategory>
 
 </PreferenceScreen>

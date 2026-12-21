@@ -117,7 +117,10 @@ object BrowserTools {
     fun copyUrl(context: Context, url: String?): Boolean {
         val clean = url?.trim().orEmpty()
         if (clean.isEmpty()) return false
-        return copyText(context, "Link", clean)
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+        cm.setPrimaryClip(ClipData.newPlainText("Link", clean))
+        Toast.makeText(context, "Link copiado com sucesso", Toast.LENGTH_SHORT).show()
+        return true
     }
 
     fun shareUrl(activity: Activity, title: String?, url: String?): Boolean {

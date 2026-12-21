@@ -42,7 +42,7 @@
     <string name="network_log">Log de rede</string>
     <string name="mark_ad">Marcar anúncio</string>
     <string name="site_settings">Configurações do site</string>
-    <string name="open_external">Abrir externo</string>
+    <string name="open_external">Abrir externamente</string>
     <string name="qr_scanner">Ler código QR</string>
     <string name="scripts">Scripts</string>
     <string name="user_agent">Agente de usuário</string>
@@ -54,16 +54,18 @@
     <string name="advanced">Avançado</string>
     <string name="about">Sobre</string>
     <string name="search_settings">Buscar nos ajustes</string>
-    <string name="toolbar_position">Posição da barra</string>
+    <string name="toolbar_position">Posição da barra de ferramentas</string>
     <string name="toolbar_style">Estilo da barra</string>
-    <string name="toolbar_autohide">Ocultar automaticamente</string>
+    <string name="toolbar_autohide">Ocultar barras automaticamente</string>
     <string name="color_mode">Modo cor</string>
     <string name="color_mode_desc">Ajusta automaticamente a cor da barra ao navegar</string>
     <string name="always_show">Sempre mostrar</string>
-    <string name="scroll_hide">Role para ocultar</string>
-    <string name="tap_hide">Toque para ocultar</string>
-    <string name="pos_bottom">Parte inferior</string>
+    <string name="scroll_hide">Role para ocultar/mostrar</string>
+    <string name="tap_hide">Toque para ocultar/mostrar</string>
+    <string name="pos_default">Padrão</string>
     <string name="pos_top">Parte superior</string>
+    <string name="pos_bottom">Parte inferior</string>
+    <string name="pos_two_row">Barra de duas linhas</string>
     <string name="style_floating">Flutuante</string>
     <string name="style_docked">Ancorada</string>
     <string name="tabs_title">Abas</string>
@@ -98,5 +100,5 @@
     <string name="close_other_tabs">Fechar outras abas</string>
     <string name="duplicate_tab">Duplicar aba</string>
     <string name="copy_link">Copiar link</string>
-    <string name="link_copied">Link copiado</string>
+    <string name="link_copied">Link copiado com sucesso</string>
 </resources>

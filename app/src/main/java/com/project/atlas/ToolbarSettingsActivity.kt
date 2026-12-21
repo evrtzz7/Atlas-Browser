@@ -15,8 +15,10 @@ import com.project.atlas.ui.WallpaperManager
 class ToolbarSettingsActivity : AppCompatActivity() {
 
     private lateinit var preview: ToolbarPreviewView
-    private lateinit var btnPosBottom: TextView
+    private lateinit var btnPosDefault: TextView
     private lateinit var btnPosTop: TextView
+    private lateinit var btnPosBottom: TextView
+    private lateinit var btnPosTwoRow: TextView
     private lateinit var btnStyleFloating: TextView
     private lateinit var btnStyleDocked: TextView
     private lateinit var btnUrlModeTitle: TextView
@@ -33,7 +35,7 @@ class ToolbarSettingsActivity : AppCompatActivity() {
             val ok = WallpaperManager.saveFromUri(this, uri)
             Toast.makeText(
                 this,
-                if (ok) "Wallpaper atualizado!" else "Falha ao carregar imagem",
+                if (ok) "Papel de parede atualizado!" else "Falha ao carregar imagem",
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -44,8 +46,10 @@ class ToolbarSettingsActivity : AppCompatActivity() {
         setContentView(R.layout.activity_toolbar_settings)
 
         preview = findViewById(R.id.toolbarPreview)
-        btnPosBottom = findViewById(R.id.btnPosBottom)
+        btnPosDefault = findViewById(R.id.btnPosDefault)
         btnPosTop = findViewById(R.id.btnPosTop)
+        btnPosBottom = findViewById(R.id.btnPosBottom)
+        btnPosTwoRow = findViewById(R.id.btnPosTwoRow)
         btnStyleFloating = findViewById(R.id.btnStyleFloating)
         btnStyleDocked = findViewById(R.id.btnStyleDocked)
         btnUrlModeTitle = findViewById(R.id.btnUrlModeTitle)
@@ -59,8 +63,10 @@ class ToolbarSettingsActivity : AppCompatActivity() {
 
         findViewById<ImageButton>(R.id.btnBackToolbar).setOnClickListener { finish() }
 
-        btnPosBottom.setOnClickListener { AppSettings.setToolbarPosition(this, "bottom"); syncUi() }
+        btnPosDefault.setOnClickListener { AppSettings.setToolbarPosition(this, "default"); syncUi() }
         btnPosTop.setOnClickListener { AppSettings.setToolbarPosition(this, "top"); syncUi() }
+        btnPosBottom.setOnClickListener { AppSettings.setToolbarPosition(this, "bottom"); syncUi() }
+        btnPosTwoRow.setOnClickListener { AppSettings.setToolbarPosition(this, "two_row"); syncUi() }
         btnStyleFloating.setOnClickListener { AppSettings.setToolbarStyle(this, "floating"); syncUi() }
         btnStyleDocked.setOnClickListener { AppSettings.setToolbarStyle(this, "docked"); syncUi() }
 
@@ -85,7 +91,7 @@ class ToolbarSettingsActivity : AppCompatActivity() {
         }
         findViewById<TextView>(R.id.btnClearWallpaper).setOnClickListener {
             WallpaperManager.clear(this)
-            Toast.makeText(this, "Wallpaper removido", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Papel de parede removido", Toast.LENGTH_SHORT).show()
         }
 
         syncUi()
@@ -99,8 +105,10 @@ class ToolbarSettingsActivity : AppCompatActivity() {
         val strip = AppSettings.tabStripEnabled(this)
         val color = AppSettings.colorMode(this)
 
-        btnPosBottom.setBackgroundResource(if (pos == "bottom") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+        btnPosDefault.setBackgroundResource(if (pos == "default") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
         btnPosTop.setBackgroundResource(if (pos == "top") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+        btnPosBottom.setBackgroundResource(if (pos == "bottom") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+        btnPosTwoRow.setBackgroundResource(if (pos == "two_row") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
 
         btnStyleFloating.setBackgroundResource(if (style == "floating") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
         btnStyleDocked.setBackgroundResource(if (style == "docked") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)

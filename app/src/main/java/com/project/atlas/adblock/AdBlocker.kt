@@ -47,6 +47,9 @@ object AdBlocker {
     @Volatile var enabled: Boolean = true
         private set
 
+    @Volatile var builtinEnabled: Boolean = true
+        private set
+
     @Volatile private var snapshot: FilterSnapshot = FilterSnapshot(
         blockedDomains = coreHosts,
         thirdPartyBlockedDomains = emptySet(),
@@ -67,6 +70,7 @@ object AdBlocker {
 
     fun syncFromPrefs(ctx: Context) {
         enabled = AppSettings.blockAds(ctx)
+        builtinEnabled = AppSettings.adblockBuiltinEnabled(ctx)
         val wl = AppSettings.adblockWhitelist(ctx).mapNotNull { normalizeHost(it) }.toSet()
         snapshot = snapshot.copy(whitelist = wl)
         val sp = ctx.applicationContext.getSharedPreferences(PREF_STATS, Context.MODE_PRIVATE)
@@ -74,6 +78,13 @@ object AdBlocker {
         if (globalBlockedCount.get() == 0L) {
             globalBlockedCount.set(sp.getLong(KEY_TOTAL_BLOCKED, 0L))
         }
+    }
+
+    fun formatStatusSummary(ctx: Context): String {
+        if (!AppSettings.blockAds(ctx)) return "Desativado"
+        val count = totalBlockedCount(ctx)
+        val mb = String.format(Locale.US, "%.1f", estimatedSavedMb(ctx))
+        return "Ativado: $count anúncios bloqueados, $mb MB economizados"
     }
 
     fun totalBlockedCount(ctx: Context): Long {
@@ -91,8 +102,9 @@ object AdBlocker {
     }
 
     fun applySubscriptionRules(parsed: ParsedRules) {
-        val merged = HashSet<String>(coreHosts.size + parsed.blocked.size).apply {
-            addAll(coreHosts)
+        val base = if (builtinEnabled) coreHosts else emptySet()
+        val merged = HashSet<String>(base.size + parsed.blocked.size).apply {
+            addAll(base)
             addAll(parsed.blocked)
         }
         snapshot = FilterSnapshot(
@@ -107,12 +119,21 @@ object AdBlocker {
 
     fun clearSubscriptionRules() {
         snapshot = snapshot.copy(
-            blockedDomains = coreHosts,
+            blockedDomains = if (builtinEnabled) coreHosts else emptySet(),
             thirdPartyBlockedDomains = emptySet(),
             allowedDomains = emptySet(),
             thirdPartyAllowedDomains = emptySet(),
             subscriptionRuleCount = 0
         )
+    }
+
+    fun parseCustomRules(raw: String, out: ParsedRules): Int {
+        if (raw.isBlank()) return 0
+        var added = 0
+        raw.lineSequence().forEach { line ->
+            if (parseRuleLine(line, out)) added++
+        }
+        return added
     }
 
     fun shouldBlock(ctx: Context, requestHost: String?, pageHost: String?, isMainFrame: Boolean, tabId: String?): Boolean {

@@ -5,9 +5,11 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.app.Dialog
+import android.app.PictureInPictureParams
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.util.Rational
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -17,6 +19,7 @@ import android.widget.HorizontalScrollView
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.text.Editable
@@ -40,6 +43,7 @@ import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import android.webkit.GeolocationPermissions
 import android.webkit.JavascriptInterface
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -139,6 +143,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnDetectorPill: TextView
     private lateinit var btnExitFullscreen: TextView
     private var isFullscreen = false
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var fullscreenContainer: FrameLayout? = null
+    private var isExitingCustomView = false
+    private var previousOrientationBeforeVideo: Int? = null
     private val barRect = Rect()
     private var barSwipeTracking = false
     private var barSwipeConsumed = false
@@ -279,8 +288,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        applyOrientation()
-        applyToolbarPreferences()
+        if (customView == null) {
+            applyOrientation()
+            applyToolbarPreferences()
+        } else {
+            hideSystemBarsForFullscreen()
+        }
         refreshWallpaper()
         currentTab()?.webView?.onResume()
     }
@@ -289,7 +302,59 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
-        currentTab()?.webView?.onPause()
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        if (!inPip) {
+            currentTab()?.webView?.onPause()
+        }
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (customView != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                enterPictureInPictureMode(params)
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            unifiedBar.visibility = View.GONE
+            statusBarScrim.visibility = View.GONE
+            tabStripScroll.visibility = View.GONE
+            btnDetectorPill.visibility = View.GONE
+            btnExitFullscreen.visibility = View.GONE
+            progressBar.visibility = View.GONE
+            findBar.visibility = View.GONE
+            omniboxOverlay.visibility = View.GONE
+            appearanceEditorDock.visibility = View.GONE
+            ttsBar.visibility = View.GONE
+            fullscreenContainer?.visibility = View.VISIBLE
+            hideSystemBarsForFullscreen()
+        } else {
+            if (customView != null) {
+                fullscreenContainer?.visibility = View.VISIBLE
+                unifiedBar.visibility = View.GONE
+                statusBarScrim.visibility = View.GONE
+                tabStripScroll.visibility = View.GONE
+                btnDetectorPill.visibility = View.GONE
+                btnExitFullscreen.visibility = View.GONE
+                hideSystemBarsForFullscreen()
+            } else {
+                showSystemBarsAfterFullscreen()
+                unifiedBar.visibility = View.VISIBLE
+                btnExitFullscreen.visibility = View.GONE
+                applyToolbarPreferences()
+                updateDetectorPill()
+            }
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -300,7 +365,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (AppSettings.gestureNav(this) && !isFullscreen && unifiedBar.visibility == View.VISIBLE && omniboxOverlay.visibility != View.VISIBLE && appearanceEditorDock.visibility != View.VISIBLE) {
+        if (AppSettings.gestureNav(this) && !isFullscreen && customView == null && unifiedBar.visibility == View.VISIBLE && omniboxOverlay.visibility != View.VISIBLE && appearanceEditorDock.visibility != View.VISIBLE) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     unifiedBar.getGlobalVisibleRect(barRect)
@@ -362,6 +427,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        exitVideoFullscreen()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
         ttsController.shutdown()
@@ -408,7 +475,7 @@ class MainActivity : AppCompatActivity() {
             context = this,
             indicator = edgeSwipeIndicator,
             excludeBarView = { unifiedBar },
-            isFullscreen = { isFullscreen },
+            isFullscreen = { isFullscreen || customView != null },
             isHomeVisible = {
                 homeView.visibility == View.VISIBLE &&
                     (currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL)
@@ -765,7 +832,7 @@ class MainActivity : AppCompatActivity() {
         }
         progressBar.layoutParams = pbLp
 
-        tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this)) View.VISIBLE else View.GONE
+        tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this) && !isFullscreen && customView == null) View.VISIBLE else View.GONE
         refreshTabStrip()
         val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
         scrimLp.height = lastSysTop
@@ -884,6 +951,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    customView != null -> exitVideoFullscreen()
                     isFullscreen -> toggleFullscreen(false)
                     appearanceEditorDock.visibility == View.VISIBLE -> appearanceEditorDock.visibility = View.GONE
                     omniboxOverlay.visibility == View.VISIBLE -> closeOmnibox()
@@ -892,6 +960,7 @@ class MainActivity : AppCompatActivity() {
                         currentTab()?.webView?.clearMatches()
                     }
                     currentTab()?.webView?.canGoBack() == true -> currentTab()?.webView?.goBack()
+                    currentTab()?.openerTabId != null -> closeTab(currentIndex)
                     currentTab()?.url != UrlUtils.HOME_URL -> loadInCurrentTab(UrlUtils.HOME_URL)
                     else -> finish()
                 }
@@ -916,9 +985,13 @@ class MainActivity : AppCompatActivity() {
         s.loadWithOverviewMode = true
         s.textZoom = AppSettings.textZoom(this)
         s.loadsImagesAutomatically = AppSettings.showImages(this)
+        s.mediaPlaybackRequiresUserGesture = false
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        val initialSite = SiteSettingsStore.resolve(this, tab.url)
+        s.setSupportMultipleWindows(true)
+        s.javaScriptCanOpenWindowsAutomatically = initialSite.popupsAllowed
         if (AppSettings.algorithmicDark(this) && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, true)
         }
@@ -946,14 +1019,17 @@ class MainActivity : AppCompatActivity() {
             val hit = (view as? WebView)?.hitTestResult ?: return@setOnLongClickListener false
             showWebViewContextMenu(hit)
         }
-        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            AtlasDownloader.start(
-                context = this,
-                rawUrl = url.orEmpty(),
-                mimeType = mimeType,
+        wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, contentLength ->
+            if (isFinishing || isDestroyed) return@setDownloadListener
+            val safeUrl = url.orEmpty().trim()
+            if (safeUrl.isEmpty()) return@setDownloadListener
+            showDownloadConfirmDialog(
+                url = safeUrl,
                 userAgent = userAgent,
-                referer = tab.url,
-                contentDisposition = contentDisposition
+                contentDisposition = contentDisposition,
+                mimeType = mimeType,
+                contentLength = contentLength,
+                referer = tab.url
             )
         }
 
@@ -983,6 +1059,8 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     is IntentFirewall.Action.ConfirmExternal -> {
+                        val resolved = SiteSettingsStore.resolve(this@MainActivity, tab.url)
+                        if (!resolved.openAppAllowed) return true
                         MaterialAlertDialogBuilder(this@MainActivity)
                             .setTitle("Abrir aplicativo externo?")
                             .setMessage("Destino: ${action.displayLabel}")
@@ -1000,6 +1078,8 @@ class MainActivity : AppCompatActivity() {
                 val target = url.orEmpty()
                 tab.url = target
                 tab.isLoading = true
+                val resolved = SiteSettingsStore.resolve(this@MainActivity, target)
+                view?.settings?.javaScriptCanOpenWindowsAutomatically = resolved.popupsAllowed
                 AdBlocker.resetTabCounter(tab.id)
                 NetworkLogStore.clearTab(tab.id)
                 if (tab == currentTab()) updateChrome()
@@ -1101,6 +1181,105 @@ class MainActivity : AppCompatActivity() {
                     .setPositiveButton("Permitir") { _, _ -> request.grant(request.resources) }
                     .show()
             }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                enterVideoFullscreen(view, callback)
+            }
+
+            override fun onHideCustomView() {
+                exitVideoFullscreen()
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                if (isFinishing || isDestroyed) return false
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val resolved = SiteSettingsStore.resolve(this@MainActivity, tab.url)
+                val allowed = isUserGesture || resolved.popupsAllowed
+                if (!allowed) {
+                    return false
+                }
+                val popupTab = createPopupTab(opener = tab)
+                transport.webView = popupTab.webView
+                resultMsg.sendToTarget()
+                return true
+            }
+
+            override fun onCloseWindow(window: WebView?) {
+                val targetWv = window ?: return
+                webContainer.post {
+                    val idx = tabs.indexOfFirst { it.webView === targetWv }
+                    if (idx < 0) return@post
+                    val closingTab = tabs[idx]
+                    if (tabs.size == 1 && closingTab.openerTabId == null) return@post
+                    closeTab(idx)
+                }
+            }
+
+            override fun onJsAlert(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean {
+                if (result == null) return true
+                if (isFinishing || isDestroyed) {
+                    result.cancel()
+                    return true
+                }
+                var handled = false
+                fun finishOnce(confirm: Boolean) {
+                    if (handled) return
+                    handled = true
+                    if (confirm) result.confirm() else result.cancel()
+                }
+                val host = UrlUtils.extractHost(url.orEmpty()).orEmpty().ifBlank { "Esta página" }
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle(host)
+                    .setMessage(message.orEmpty())
+                    .setPositiveButton(android.R.string.ok) { _, _ -> finishOnce(true) }
+                    .setOnCancelListener { finishOnce(false) }
+                    .setOnDismissListener { finishOnce(false) }
+                    .show()
+                return true
+            }
+
+            override fun onJsConfirm(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ): Boolean {
+                if (result == null) return true
+                if (isFinishing || isDestroyed) {
+                    result.cancel()
+                    return true
+                }
+                var handled = false
+                fun finishOnce(confirm: Boolean) {
+                    if (handled) return
+                    handled = true
+                    if (confirm) result.confirm() else result.cancel()
+                }
+                val host = UrlUtils.extractHost(url.orEmpty()).orEmpty().ifBlank { "Esta página" }
+                MaterialAlertDialogBuilder(this@MainActivity)
+                    .setTitle(host)
+                    .setMessage(message.orEmpty())
+                    .setPositiveButton(android.R.string.ok) { _, _ -> finishOnce(true) }
+                    .setNegativeButton(R.string.cancel) { _, _ -> finishOnce(false) }
+                    .setOnCancelListener { finishOnce(false) }
+                    .setOnDismissListener { finishOnce(false) }
+                    .show()
+                return true
+            }
         }
 
     }
@@ -1115,6 +1294,22 @@ class MainActivity : AppCompatActivity() {
         tabs.add(tab)
         if (switchTo) switchToTab(tabs.lastIndex) else updateTabCount()
         if (url != UrlUtils.HOME_URL) tab.webView.loadUrl(url)
+    }
+
+    private fun createPopupTab(opener: BrowserTab): BrowserTab {
+        val wv = WebView(this)
+        val popupTab = BrowserTab(
+            webView = wv,
+            isPrivate = opener.isPrivate,
+            openerTabId = opener.id
+        ).apply {
+            this.url = ""
+            this.title = opener.title
+        }
+        configureWebView(popupTab, wv)
+        tabs.add(popupTab)
+        switchToTab(tabs.lastIndex)
+        return popupTab
     }
 
     /** Sugestoes da omnibox: favoritos e historico que contem o texto digitado (ate 6). */
@@ -1208,6 +1403,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchToTab(index: Int) {
         if (index !in tabs.indices) return
+        if (customView != null) exitVideoFullscreen()
         currentIndex = index
         val tab = tabs[index]
         webContainer.removeAllViews()
@@ -1230,6 +1426,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun loadInCurrentTab(url: String) {
         val tab = currentTab() ?: return
+        if (customView != null) exitVideoFullscreen()
         tab.url = url
         if (url == UrlUtils.HOME_URL) {
             homeView.visibility = View.VISIBLE
@@ -1576,12 +1773,116 @@ class MainActivity : AppCompatActivity() {
         sb.show()
     }
 
-    private fun toggleFullscreen(enable: Boolean) {
-        isFullscreen = enable
+    private fun hideSystemBarsForFullscreen() {
         val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun showSystemBarsAfterFullscreen() {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun enterVideoFullscreen(view: View, callback: WebChromeClient.CustomViewCallback?) {
+        if (customView != null) {
+            exitVideoFullscreen()
+        }
+
+        val root = findViewById<FrameLayout>(R.id.rootContainer)
+        val container = fullscreenContainer ?: FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            elevation = dp(30).toFloat()
+            isClickable = true
+            isFocusable = true
+        }.also { fullscreenContainer = it }
+
+        (view.parent as? ViewGroup)?.removeView(view)
+        container.removeAllViews()
+        container.addView(
+            view,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        if (container.parent == null) {
+            root.addView(
+                container,
+                FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT
+                )
+            )
+        }
+        container.visibility = View.VISIBLE
+
+        previousOrientationBeforeVideo = requestedOrientation
+        customView = view
+        customViewCallback = callback
+        isFullscreen = true
+
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        hideSystemBarsForFullscreen()
+
+        unifiedBar.visibility = View.GONE
+        statusBarScrim.visibility = View.GONE
+        tabStripScroll.visibility = View.GONE
+        btnDetectorPill.visibility = View.GONE
+        btnExitFullscreen.visibility = View.GONE
+
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+    }
+
+    private fun exitVideoFullscreen() {
+        if (isExitingCustomView) return
+        val view = customView
+        val callback = customViewCallback
+        if (view == null && callback == null && fullscreenContainer == null) return
+
+        isExitingCustomView = true
+        try {
+            customView = null
+            customViewCallback = null
+            isFullscreen = false
+
+            fullscreenContainer?.let { container ->
+                container.removeAllViews()
+                container.visibility = View.GONE
+                (container.parent as? ViewGroup)?.removeView(container)
+            }
+
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            showSystemBarsAfterFullscreen()
+
+            val prev = previousOrientationBeforeVideo
+            previousOrientationBeforeVideo = null
+            if (prev != null) {
+                requestedOrientation = prev
+            } else {
+                applyOrientation()
+            }
+
+            unifiedBar.visibility = View.VISIBLE
+            btnExitFullscreen.visibility = View.GONE
+            applyToolbarPreferences()
+            updateDetectorPill()
+
+            runCatching { callback?.onCustomViewHidden() }
+        } finally {
+            isExitingCustomView = false
+        }
+    }
+
+    private fun toggleFullscreen(enable: Boolean) {
+        if (!enable && customView != null) {
+            exitVideoFullscreen()
+            return
+        }
+        isFullscreen = enable
         if (enable) {
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            hideSystemBarsForFullscreen()
             unifiedBar.visibility = View.GONE
             statusBarScrim.visibility = View.GONE
             tabStripScroll.visibility = View.GONE
@@ -1592,7 +1893,8 @@ class MainActivity : AppCompatActivity() {
             wcLp.bottomMargin = 0
             webContainer.layoutParams = wcLp
         } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            showSystemBarsAfterFullscreen()
             unifiedBar.visibility = View.VISIBLE
             btnExitFullscreen.visibility = View.GONE
             applyToolbarPreferences()
@@ -1724,7 +2026,11 @@ class MainActivity : AppCompatActivity() {
                     10 -> SiteSettingsStore.update(this, host) { it.copy(redirectAllowed = !resolved.redirectAllowed) }
                     11 -> SiteSettingsStore.update(this, host) { it.copy(jsEnabled = !resolved.jsEnabled) }
                     12 -> SiteSettingsStore.update(this, host) { it.copy(thirdPartyCookies = !resolved.thirdPartyCookies) }
-                    13 -> SiteSettingsStore.update(this, host) { it.copy(popupsAllowed = !resolved.popupsAllowed) }
+                    13 -> {
+                        val allowPopups = !resolved.popupsAllowed
+                        SiteSettingsStore.update(this, host) { it.copy(popupsAllowed = allowPopups) }
+                        currentTab()?.webView?.settings?.javaScriptCanOpenWindowsAutomatically = allowPopups
+                    }
                     14 -> SiteSettingsStore.update(this, host) { it.copy(cosmeticRules = emptyList()) }
                 }
                 if (which in listOf(2, 4, 11, 12)) currentTab()?.webView?.reload()
@@ -1775,6 +2081,62 @@ class MainActivity : AppCompatActivity() {
     private fun copyText(text: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Atlas", text))
+    }
+
+    private fun showDownloadConfirmDialog(
+        url: String,
+        userAgent: String?,
+        contentDisposition: String?,
+        mimeType: String?,
+        contentLength: Long,
+        referer: String?
+    ) {
+        if (isFinishing || isDestroyed) return
+        val fileName = AtlasDownloader.parseContentDisposition(contentDisposition)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: URLUtil.guessFileName(url, contentDisposition, mimeType)
+                .ifBlank { "download" }
+
+        val message = if (contentLength > 0L) {
+            "$fileName\n\nTamanho do arquivo: ${formatFileSize(contentLength)}"
+        } else {
+            fileName
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle("Deseja baixar este arquivo?")
+            .setMessage(message)
+            .setNeutralButton("Copiar link") { _, _ ->
+                copyText(url)
+                Toast.makeText(this, "Link copiado com sucesso", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("OK") { _, _ ->
+                AtlasDownloader.start(
+                    context = this,
+                    rawUrl = url,
+                    suggestedFilename = fileName,
+                    mimeType = mimeType,
+                    userAgent = userAgent,
+                    referer = referer,
+                    contentDisposition = contentDisposition
+                )
+            }
+            .create()
+
+        dialog.window?.setBackgroundDrawableResource(R.drawable.bg_dialog_via_dark)
+        dialog.show()
+    }
+
+    private fun formatFileSize(bytes: Long): String {
+        val safe = if (bytes < 0L) 0L else bytes
+        return when {
+            safe >= 1024L * 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f GB", safe / (1024.0 * 1024.0 * 1024.0))
+            safe >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
+            safe >= 1024L -> String.format(java.util.Locale.US, "%.1f KB", safe / 1024.0)
+            else -> "$safe B"
+        }
     }
 
     private fun showUserAgentDialog() {
@@ -1974,16 +2336,30 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
+        val wasCurrent = index == currentIndex
+        if (wasCurrent && customView != null) exitVideoFullscreen()
         val removed = tabs.removeAt(index)
-        if (!removed.isPrivate && removed.url != UrlUtils.HOME_URL) {
+        if (!removed.isPrivate && removed.url.startsWith("http")) {
             Store.pushClosedTab(this, removed.title, removed.url, removed.isPrivate)
         }
-        runCatching { removed.webView.destroy() }
+        runCatching {
+            removed.webView.stopLoading()
+            (removed.webView.parent as? ViewGroup)?.removeView(removed.webView)
+            removed.webView.destroy()
+        }
         if (tabs.isEmpty()) {
             createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
-        } else {
-            switchToTab(index.coerceAtMost(tabs.lastIndex))
+            return
         }
+        val nextIndex = if (wasCurrent) {
+            val openerIndex = removed.openerTabId?.let { id -> tabs.indexOfFirst { it.id == id } } ?: -1
+            if (openerIndex >= 0) openerIndex else index.coerceAtMost(tabs.lastIndex)
+        } else if (index < currentIndex) {
+            currentIndex - 1
+        } else {
+            currentIndex.coerceAtMost(tabs.lastIndex)
+        }
+        switchToTab(nextIndex)
     }
 
     private fun showBookmarksDialog() {
@@ -2060,13 +2436,37 @@ class MainActivity : AppCompatActivity() {
         }
         view.findViewById<View>(R.id.actionShareShortcut)?.setOnClickListener {
             dialog.dismiss()
-            BrowserTools.shareUrl(this, item.label, item.url)
+            showShareLinkDialog(item.label, item.url)
         }
         view.findViewById<View>(R.id.actionCustomizeShortcutMenu)?.setOnClickListener {
             dialog.dismiss()
             startActivity(Intent(this, MenuCustomizerActivity::class.java))
         }
         dialog.show()
+    }
+
+    private fun showShareLinkDialog(title: String, url: String) {
+        val shareDialog = Dialog(this)
+        shareDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+        val view = layoutInflater.inflate(R.layout.dialog_share_link, null)
+        shareDialog.setContentView(view)
+        shareDialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            val width = (resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(260))
+            setLayout(width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+            setDimAmount(0.46f)
+        }
+        view.findViewById<TextView>(R.id.shareLinkItemTitle)?.text = title.ifBlank { url }
+        view.findViewById<TextView>(R.id.shareLinkItemUrl)?.text = url
+        view.findViewById<View>(R.id.btnShareLinkCopy)?.setOnClickListener {
+            BrowserTools.copyUrl(this, url)
+            shareDialog.dismiss()
+        }
+        view.findViewById<View>(R.id.shareLinkPreviewCard)?.setOnClickListener {
+            shareDialog.dismiss()
+            BrowserTools.shareUrl(this, title, url)
+        }
+        shareDialog.show()
     }
 
     private fun showEditShortcutDialog(item: ShortcutItem) {

@@ -209,37 +209,46 @@ class EdgeSwipeIndicatorView @JvmOverloads constructor(
             width + circleRadius - (circleRadius + maxSlideInset) * eased
         }
 
-        val rawY = if (touchY > 0f) touchY else height * 0.5f
-        val minY = min(verticalMargin, height * 0.45f)
-        val maxY = max(height - verticalMargin, height * 0.55f)
-        val cy = rawY.coerceIn(minY, maxY)
+        val cy = height * 0.5f
 
-        val scale = (0.84f + 0.16f * eased + if (ready) 0.06f else 0f) * extraScale
+        val scale = (0.88f + 0.12f * eased + if (ready) 0.04f else 0f) * extraScale
         val r = circleRadius * scale
+        val pillHalfW = r * 1.12f
+        val pillHalfH = r * 0.90f
 
-        val alphaFactor = fadeAlpha * (0.35f + 0.65f * eased)
+        val alphaFactor = fadeAlpha * (0.40f + 0.60f * eased)
         val navFactor = if (canNavigate) 1f else 0.42f
 
-        // Sombra suave concêntrica (100% acelerada por hardware)
-        val shadowAlpha = (56 * alphaFactor * navFactor).toInt().coerceIn(0, 255)
+        // Sombra suave da pílula (100% acelerada por hardware)
+        val shadowAlpha = (60 * alphaFactor * navFactor).toInt().coerceIn(0, 255)
         shadowPaint.color = Color.argb(shadowAlpha, 0, 0, 0)
-        canvas.drawCircle(cx, cy + dp(2f), r + dp(2.5f), shadowPaint)
+        canvas.drawRoundRect(
+            cx - pillHalfW - dp(2f), cy - pillHalfH + dp(1f),
+            cx + pillHalfW + dp(2f), cy + pillHalfH + dp(3f),
+            pillHalfH + dp(2f), pillHalfH + dp(2f),
+            shadowPaint
+        )
 
-        // Círculo translúcido escuro (estilo minimalista do vídeo 01:48–01:55)
-        val bgBaseAlpha = if (ready) 232 else 204
+        // Pílula escura limpa (vídeo 02:02–02:05)
+        val bgBaseAlpha = if (ready) 238 else 218
         val bgAlpha = (bgBaseAlpha * alphaFactor * navFactor).toInt().coerceIn(0, 255)
-        val bgRgb = if (ready) intArrayOf(36, 40, 50) else intArrayOf(24, 26, 32)
-        bgPaint.color = Color.argb(bgAlpha, bgRgb[0], bgRgb[1], bgRgb[2])
-        canvas.drawCircle(cx, cy, r, bgPaint)
+        bgPaint.color = Color.argb(bgAlpha, 24, 26, 32)
+        canvas.drawRoundRect(
+            cx - pillHalfW, cy - pillHalfH,
+            cx + pillHalfW, cy + pillHalfH,
+            pillHalfH, pillHalfH,
+            bgPaint
+        )
 
-        // Borda sutil (destaca suavemente com accent quando pronto para disparar)
-        val strokeAlpha = ((if (ready) 190 else 58) * alphaFactor * navFactor).toInt().coerceIn(0, 255)
-        strokePaint.color = if (ready) {
-            Color.argb(strokeAlpha, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor))
-        } else {
-            Color.argb(strokeAlpha, 255, 255, 255)
-        }
-        canvas.drawCircle(cx, cy, r, strokePaint)
+        // Hairline neutra sutil (sem anel colorido chamativo)
+        val strokeAlpha = ((if (ready) 92 else 46) * alphaFactor * navFactor).toInt().coerceIn(0, 255)
+        strokePaint.color = Color.argb(strokeAlpha, 255, 255, 255)
+        canvas.drawRoundRect(
+            cx - pillHalfW, cy - pillHalfH,
+            cx + pillHalfW, cy + pillHalfH,
+            pillHalfH, pillHalfH,
+            strokePaint
+        )
 
         // Seta chevron `<` (voltar) ou `>` (avançar)
         val arrowAlpha = ((if (ready) 255 else 235) * alphaFactor * navFactor).toInt().coerceIn(0, 255)
