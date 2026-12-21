@@ -14,9 +14,7 @@
 
 1. Baixe o APK pela página de [Versões](https://github.com/evrtzz7/AtlasBrowser/releases/latest).
 2. Abra o arquivo baixado no aparelho e permita a instalação de fontes desconhecidas, se solicitado.
-3. Quem já está na versão **0.3** com assinatura fixa pode instalar novas atualizações diretamente por cima, preservando dados e configurações.
-4. Quem vem de uma versão antiga sem assinatura fixa deve desinstalar a versão anterior apenas desta vez antes de instalar a **0.3**.
-
+   
 ## Funcionalidades
 
 - **Interface limpa em português**: tela inicial minimalista, barra inferior e barra de status escuras, menu 5×2 flutuante personalizável e configurações inteiras em português do Brasil.
