@@ -43,7 +43,7 @@ object DataCleaner {
     fun exitMask(ctx: Context): Int = prefs(ctx).getInt(KEY_EXIT_MASK, 0)
 
     fun setExitMask(ctx: Context, mask: Int) {
-        prefs(ctx).edit().putInt(KEY_EXIT_MASK, mask).commit()
+        prefs(ctx).edit().putInt(KEY_EXIT_MASK, mask).apply()
     }
 
     fun schedulePendingWipe(ctx: Context, mask: Int) {
@@ -55,7 +55,7 @@ object DataCleaner {
     fun consumePendingWipe(ctx: Context): Int {
         val sp = prefs(ctx)
         val mask = sp.getInt(KEY_PENDING_MASK, 0)
-        if (mask != 0) sp.edit().putInt(KEY_PENDING_MASK, 0).commit()
+        if (mask != 0) sp.edit().putInt(KEY_PENDING_MASK, 0).apply()
         return mask
     }
 

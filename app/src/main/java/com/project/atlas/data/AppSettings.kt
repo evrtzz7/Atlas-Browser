@@ -146,6 +146,12 @@ object AppSettings {
     fun shortcutTransparent(ctx: Context): Boolean = prefs(ctx).getBoolean("home_shortcut_transparent", true)
     fun setShortcutTransparent(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("home_shortcut_transparent", v).apply() }
 
+    fun homeShortcutsOffsetDp(ctx: Context): Int =
+        prefs(ctx).getInt("home_shortcuts_offset_dp", 0).coerceIn(-80, 180)
+    fun setHomeShortcutsOffsetDp(ctx: Context, v: Int) {
+        prefs(ctx).edit().putInt("home_shortcuts_offset_dp", v.coerceIn(-80, 180)).apply()
+    }
+
     fun resetAppearance(ctx: Context) {
         prefs(ctx).edit()
             .remove("home_logo_mode")
@@ -161,6 +167,7 @@ object AppSettings {
             .remove("home_shortcut_radius_pct")
             .remove("home_shortcut_text_only")
             .remove("home_shortcut_transparent")
+            .remove("home_shortcuts_offset_dp")
             .remove("home_search_visible")
             .remove("home_custom_css")
             .remove("home_search_bar_style")
@@ -179,15 +186,6 @@ object AppSettings {
         prefs(ctx).getStringSet("adblock_whitelist", emptySet())?.toSet() ?: emptySet()
     fun setAdblockWhitelist(ctx: Context, set: Set<String>) {
         prefs(ctx).edit().putStringSet("adblock_whitelist", HashSet(set)).apply()
-    }
-
-    fun webdavUrl(ctx: Context): String = prefs(ctx).getString("webdav_url", "") ?: ""
-    fun webdavUser(ctx: Context): String = prefs(ctx).getString("webdav_username", "") ?: ""
-    fun saveWebdavMeta(ctx: Context, url: String, user: String) {
-        prefs(ctx).edit()
-            .putString("webdav_url", url.trim())
-            .putString("webdav_username", user.trim())
-            .apply()
     }
 
     fun requestCacheClear(ctx: Context) {

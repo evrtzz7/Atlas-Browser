@@ -35,7 +35,9 @@ import java.nio.charset.StandardCharsets
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
@@ -66,6 +68,10 @@ object AtlasDownloader {
     private val RETRY_BACKOFF_MS = longArrayOf(800L, 1_800L)
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val workerThreadIndex = AtomicInteger(1)
+    private val downloadExecutor = Executors.newFixedThreadPool(3) { runnable ->
+        Thread(runnable, "AtlasDownloadWorker-${workerThreadIndex.getAndIncrement()}").apply { isDaemon = true }
+    }
     private val idGenerator = AtomicLong(System.currentTimeMillis())
     private val activeTasks = ConcurrentHashMap<Long, DownloadTask>()
 
@@ -486,7 +492,7 @@ object AtlasDownloader {
         )
         toast(appCtx, "Salvando: $safeName")
 
-        thread(name = "AtlasDataDownload-$downloadId", isDaemon = true) {
+        downloadExecutor.execute {
             var mediaUri: Uri? = null
             var legacyFile: File? = null
             try {
@@ -574,7 +580,7 @@ object AtlasDownloader {
 
     private fun launchDownloadWorker(appCtx: Context, task: DownloadTask, isResumeAttempt: Boolean) {
         if (!task.running.compareAndSet(false, true)) return
-        thread(name = "AtlasDownload-${task.id}", isDaemon = true) {
+        downloadExecutor.execute {
             try {
                 performHttpDownloadWithRetry(appCtx, task, isResumeAttempt)
             } finally {

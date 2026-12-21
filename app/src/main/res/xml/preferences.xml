@@ -19,6 +19,10 @@
             android:title="Página inicial"
             android:defaultValue="about:home"
             app:useSimpleSummaryProvider="true" />
+        <Preference
+            android:key="home_shortcuts_offset_dp"
+            android:title="Posição vertical dos atalhos"
+            android:summary="0 dp" />
         <SwitchPreferenceCompat
             android:key="gesture_nav"
             android:title="Gestos na barra"
@@ -153,10 +157,6 @@
             android:key="manage_scripts"
             android:title="Scripts de usuário"
             android:summary="Com quarentena SHA-256 por segurança" />
-        <Preference
-            android:key="webdav_sync"
-            android:title="Sincronização WebDAV"
-            android:summary="Backup de regras, favoritos e perfil" />
         <Preference
             android:key="export_backup"
             android:title="Exportar perfil JSON"

@@ -50,9 +50,12 @@ class HomeSwipeHelper(
 
     private val density = context.resources.displayMetrics.density
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
+    private val maxFlingVelocityPx = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
 
     // Disparo horizontal (qualquer lugar da tela)
     private val horizLockRatio = 1.45f
+    private val vertYieldRatio = 1.3f
+    private val vertLockRatio = 1.4f
     private val navTriggerDistancePx = dp(64f)
     private val navFlingVelocityPx = dp(600f)
 
@@ -123,7 +126,21 @@ class HomeSwipeHelper(
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (mode != Mode.NONE) {
                     val wasLockedEdge = locked && isEdgeMode(mode)
-                    resetTracking(hideIndicator = wasLockedEdge)
+                    if (wasLockedEdge) {
+                        indicator.finishDrag(triggered = false)
+                    }
+                    resetTracking(hideIndicator = false)
+                }
+                return false
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (mode != Mode.NONE && ev.getPointerId(ev.actionIndex) == activePointerId) {
+                    val wasLockedEdge = locked && isEdgeMode(mode)
+                    if (wasLockedEdge) {
+                        indicator.finishDrag(triggered = false)
+                    }
+                    resetTracking(hideIndicator = false)
                 }
                 return false
             }
@@ -131,7 +148,12 @@ class HomeSwipeHelper(
             MotionEvent.ACTION_MOVE -> {
                 if (mode == Mode.NONE) return false
                 val idx = ev.findPointerIndex(activePointerId)
-                if (idx < 0) return false
+                if (idx < 0) {
+                    val wasLockedEdge = locked && isEdgeMode(mode)
+                    if (wasLockedEdge) indicator.finishDrag(triggered = false)
+                    resetTracking(hideIndicator = false)
+                    return false
+                }
 
                 velocityTracker?.addMovement(ev)
                 val dx = ev.rawX - startX
@@ -149,9 +171,10 @@ class HomeSwipeHelper(
             MotionEvent.ACTION_UP -> {
                 if (mode == Mode.NONE) return false
                 velocityTracker?.addMovement(ev)
-                velocityTracker?.computeCurrentVelocity(1000)
-                val vx = velocityTracker?.getXVelocity(activePointerId) ?: 0f
-                val vy = velocityTracker?.getYVelocity(activePointerId) ?: 0f
+                velocityTracker?.computeCurrentVelocity(1000, maxFlingVelocityPx)
+                val validPointer = activePointerId != MotionEvent.INVALID_POINTER_ID
+                val vx = if (validPointer) velocityTracker?.getXVelocity(activePointerId) ?: 0f else 0f
+                val vy = if (validPointer) velocityTracker?.getYVelocity(activePointerId) ?: 0f else 0f
 
                 val currentMode = mode
                 val wasLocked = locked
@@ -252,7 +275,7 @@ class HomeSwipeHelper(
         }
 
         // Movimento vertical em sites sempre pertence à WebView (pull-down só na Home)
-        if (abs(dy) > touchSlop * 1.3f && abs(dy) > abs(dx) * 1.15f) {
+        if (abs(dy) > touchSlop * 1.3f && abs(dy) > abs(dx) * vertYieldRatio) {
             resetTracking(hideIndicator = false)
         }
         return false
@@ -272,7 +295,7 @@ class HomeSwipeHelper(
         val inward = if (dir == EdgeSwipeIndicatorView.Direction.BACK) dx else -dx
 
         if (!locked) {
-            if (abs(dy) > abs(dx) * 1.15f || inward < -touchSlop) {
+            if (abs(dy) > abs(dx) * vertYieldRatio || inward < -touchSlop) {
                 resetTracking(hideIndicator = false)
                 return false
             }
@@ -316,12 +339,12 @@ class HomeSwipeHelper(
         val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
         if (!movedEnough) return false
 
-        if (abs(dx) > abs(dy) * 1.2f) {
+        if (abs(dx) > abs(dy) * horizLockRatio) {
             resetTracking(hideIndicator = false)
             return false
         }
 
-        if (dy > homeSwipeDownThresholdPx && abs(dy) > abs(dx) * 1.3f) {
+        if (dy > homeSwipeDownThresholdPx && abs(dy) > abs(dx) * vertLockRatio) {
             consumed = true
             sendCancel(ev, dispatchCancel)
             indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -329,7 +352,7 @@ class HomeSwipeHelper(
             return true
         }
 
-        if (dy < -homeSwipeUpThresholdPx && abs(dy) > abs(dx) * 1.3f) {
+        if (dy < -homeSwipeUpThresholdPx && abs(dy) > abs(dx) * vertLockRatio) {
             consumed = true
             sendCancel(ev, dispatchCancel)
             indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -349,12 +372,12 @@ class HomeSwipeHelper(
         val movedEnough = abs(dx) > touchSlop || abs(dy) > touchSlop
         if (!movedEnough) return false
 
-        if (dy < -touchSlop || abs(dx) > abs(dy) * 1.2f) {
+        if (dy < -touchSlop || abs(dx) > abs(dy) * horizLockRatio) {
             resetTracking(hideIndicator = false)
             return false
         }
 
-        if (dy > omniboxDismissThresholdPx && abs(dy) > abs(dx) * 1.3f) {
+        if (dy > omniboxDismissThresholdPx && abs(dy) > abs(dx) * vertLockRatio) {
             consumed = true
             sendCancel(ev, dispatchCancel)
             onCloseOmnibox()

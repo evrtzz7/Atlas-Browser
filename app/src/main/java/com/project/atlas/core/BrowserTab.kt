@@ -1,6 +1,7 @@
 package com.project.atlas.core
 
 import android.webkit.WebView
+import com.project.atlas.data.ResolvedSiteSettings
 import java.util.UUID
 
 class BrowserTab(
@@ -16,4 +17,7 @@ class BrowserTab(
     var isLoading: Boolean = false
     @Volatile
     var host: String = ""
+    @Volatile
+    var resolvedSiteSettings: ResolvedSiteSettings? = null
+    var desktopOverride: Boolean? = null
 }

@@ -28,7 +28,6 @@ import com.project.atlas.core.MenuLayoutStore
 import com.project.atlas.core.SettingsSearchIndex
 import com.project.atlas.data.AppSettings
 import com.project.atlas.data.BackupManager
-import com.project.atlas.data.WebDavConfig
 import com.project.atlas.data.UserScript
 import com.project.atlas.data.UserScriptStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -149,7 +148,7 @@ class SettingsActivity : AppCompatActivity() {
             HubRow(R.drawable.ic_storage, getString(R.string.data_storage), "Limpar dados, sair, backup JSON") {
                 showDataStorageChooser()
             },
-            HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Scripts, filtros, WebDAV, imagens") {
+            HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Scripts, filtros, imagens") {
                 showPrefs(getString(R.string.advanced), "cat_advanced")
             },
             HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser ${BuildConfig.VERSION_NAME}") {
@@ -290,6 +289,55 @@ class SettingsActivity : AppCompatActivity() {
                 startActivity(Intent(requireContext(), DownloadsActivity::class.java))
                 true
             }
+            findPreference<Preference>("home_shortcuts_offset_dp")?.let { pref ->
+                fun formatOffset(dpVal: Int): String = when {
+                    dpVal == 0 -> "0 dp (padrão)"
+                    dpVal > 0 -> "+$dpVal dp (mais baixo)"
+                    else -> "$dpVal dp (mais alto)"
+                }
+                pref.summary = formatOffset(AppSettings.homeShortcutsOffsetDp(requireContext()))
+                pref.setOnPreferenceClickListener {
+                    val ctx = requireContext()
+                    val initial = AppSettings.homeShortcutsOffsetDp(ctx)
+                    val density = ctx.resources.displayMetrics.density
+                    val padH = (20 * density).toInt()
+                    val padV = (12 * density).toInt()
+                    val container = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(padH, padV, padH, 0)
+                    }
+                    val valueLabel = TextView(ctx).apply {
+                        textSize = 14f
+                        text = formatOffset(initial)
+                    }
+                    val slider = com.google.android.material.slider.Slider(ctx).apply {
+                        valueFrom = -80f
+                        valueTo = 180f
+                        stepSize = 1f
+                        value = initial.toFloat()
+                        addOnChangeListener { _, value, _ ->
+                            valueLabel.text = formatOffset(value.toInt())
+                        }
+                    }
+                    container.addView(valueLabel)
+                    container.addView(slider)
+                    MaterialAlertDialogBuilder(ctx)
+                        .setTitle("Posição vertical dos atalhos")
+                        .setView(container)
+                        .setNeutralButton("Redefinir") { _, _ ->
+                            AppSettings.setHomeShortcutsOffsetDp(ctx, 0)
+                            pref.summary = formatOffset(0)
+                        }
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.ok) { _, _ ->
+                            val chosen = slider.value.toInt().coerceIn(-80, 180)
+                            AppSettings.setHomeShortcutsOffsetDp(ctx, chosen)
+                            pref.summary = formatOffset(chosen)
+                        }
+                        .show()
+                    true
+                }
+            }
             findPreference<Preference>("download_location")?.let { pref ->
                 pref.summary = AppSettings.downloadLocation(requireContext())
                 pref.setOnPreferenceClickListener {
@@ -354,9 +402,6 @@ class SettingsActivity : AppCompatActivity() {
             }
             findPreference<Preference>("manage_scripts")?.setOnPreferenceClickListener {
                 showScriptsDialog(); true
-            }
-            findPreference<Preference>("webdav_sync")?.setOnPreferenceClickListener {
-                showWebdavDialog(); true
             }
             findPreference<Preference>("export_backup")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchExport(); true
@@ -548,40 +593,6 @@ class SettingsActivity : AppCompatActivity() {
                         if (broad) "Salvo em quarentena (padrão amplo)" else "Script salvo",
                         Toast.LENGTH_SHORT
                     ).show()
-                }
-                .show()
-        }
-
-        private fun showWebdavDialog() {
-            val ctx = requireContext()
-            val box = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(48, 24, 48, 12)
-            }
-            val urlIn = EditText(ctx).apply { hint = "https://servidor/atlas.json"; setText(AppSettings.webdavUrl(ctx)) }
-            val userIn = EditText(ctx).apply { hint = "Usuário"; setText(AppSettings.webdavUser(ctx)) }
-            val passIn = EditText(ctx).apply { hint = "Senha / Token" }
-            box.addView(urlIn); box.addView(userIn); box.addView(passIn)
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("Sincronização WebDAV")
-                .setView(box)
-                .setNeutralButton("Baixar") { _, _ ->
-                    val u = urlIn.text.toString().trim()
-                    val usr = userIn.text.toString().trim()
-                    val pwd = passIn.text.toString()
-                    AppSettings.saveWebdavMeta(ctx, u, usr)
-                    BackupManager.webDavDownloadAsync(ctx, WebDavConfig(u, usr, pwd)) { res ->
-                        activity?.runOnUiThread { Toast.makeText(ctx, res.message, Toast.LENGTH_LONG).show() }
-                    }
-                }
-                .setPositiveButton("Enviar") { _, _ ->
-                    val u = urlIn.text.toString().trim()
-                    val usr = userIn.text.toString().trim()
-                    val pwd = passIn.text.toString()
-                    AppSettings.saveWebdavMeta(ctx, u, usr)
-                    BackupManager.webDavUploadAsync(ctx, WebDavConfig(u, usr, pwd)) { res ->
-                        activity?.runOnUiThread { Toast.makeText(ctx, res.message, Toast.LENGTH_LONG).show() }
-                    }
                 }
                 .show()
         }

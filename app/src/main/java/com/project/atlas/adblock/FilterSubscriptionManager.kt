@@ -13,6 +13,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 object FilterSubscriptionManager {
     private const val PREF_KEY_SUBS = "adblock_subscriptions_json"
@@ -20,6 +21,7 @@ object FilterSubscriptionManager {
     private const val MAX_LIST_BYTES = 5L * 1024L * 1024L
     private const val CONNECT_TIMEOUT_MS = 10_000
     private const val READ_TIMEOUT_MS = 15_000
+    private const val AUTO_UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
     data class FilterSubscription(
         val id: String,
@@ -37,6 +39,8 @@ object FilterSubscriptionManager {
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "Atlas-FilterSync").apply { isDaemon = true }
     }
+    private val autoUpdateChecked = AtomicBoolean(false)
+    private val updateInFlight = AtomicBoolean(false)
 
     private fun defaultSubs(): List<FilterSubscription> = listOf(
         FilterSubscription("easylist", "EasyList", "https://easylist.to/easylist/easylist.txt", false, isDefault = true),
@@ -123,28 +127,60 @@ object FilterSubscriptionManager {
         executor.execute { reloadCached(appCtx) }
     }
 
+    fun autoUpdateIfStale(ctx: Context, maxAgeMs: Long = AUTO_UPDATE_INTERVAL_MS) {
+        if (!autoUpdateChecked.compareAndSet(false, true)) return
+        val appCtx = ctx.applicationContext
+        executor.execute {
+            reloadCached(appCtx)
+            val now = System.currentTimeMillis()
+            val enabled = listSubscriptions(appCtx).filter { it.enabled }
+            val hasStale = enabled.any { it.lastUpdatedMs <= 0L || (now - it.lastUpdatedMs) > maxAgeMs }
+            if (hasStale && updateInFlight.compareAndSet(false, true)) {
+                try {
+                    updateAllEnabledInternal(appCtx)
+                } finally {
+                    updateInFlight.set(false)
+                }
+            }
+        }
+    }
+
     fun updateAllEnabled(ctx: Context, onComplete: ((UpdateResult) -> Unit)? = null) {
         val appCtx = ctx.applicationContext
         executor.execute {
-            val subs = listSubscriptions(appCtx).toMutableList()
-            var ok = 0; var fail = 0
-            for (i in subs.indices) {
-                val sub = subs[i]
-                if (!sub.enabled) continue
-                try {
-                    val f = downloadToCache(appCtx, sub)
-                    val probe = AdBlocker.ParsedRules()
-                    val count = AdBlocker.parseFilterFile(f, probe)
-                    subs[i] = sub.copy(lastUpdatedMs = System.currentTimeMillis(), ruleCount = count)
-                    ok++
-                } catch (_: Throwable) {
-                    fail++
-                }
+            if (!updateInFlight.compareAndSet(false, true)) {
+                val total = reloadCached(appCtx)
+                onComplete?.let { cb -> mainHandler.post { cb(UpdateResult(0, 0, total)) } }
+                return@execute
             }
-            saveSubscriptions(appCtx, subs)
-            val total = reloadCached(appCtx)
-            onComplete?.let { cb -> mainHandler.post { cb(UpdateResult(ok, fail, total)) } }
+            val result = try {
+                updateAllEnabledInternal(appCtx)
+            } finally {
+                updateInFlight.set(false)
+            }
+            onComplete?.let { cb -> mainHandler.post { cb(result) } }
         }
+    }
+
+    private fun updateAllEnabledInternal(appCtx: Context): UpdateResult {
+        val subs = listSubscriptions(appCtx).toMutableList()
+        var ok = 0; var fail = 0
+        for (i in subs.indices) {
+            val sub = subs[i]
+            if (!sub.enabled) continue
+            try {
+                val f = downloadToCache(appCtx, sub)
+                val probe = AdBlocker.ParsedRules()
+                val count = AdBlocker.parseFilterFile(f, probe)
+                subs[i] = sub.copy(lastUpdatedMs = System.currentTimeMillis(), ruleCount = count)
+                ok++
+            } catch (_: Throwable) {
+                fail++
+            }
+        }
+        saveSubscriptions(appCtx, subs)
+        val total = reloadCached(appCtx)
+        return UpdateResult(ok, fail, total)
     }
 
     private fun reloadCached(ctx: Context): Int {

@@ -86,6 +86,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.project.atlas.adblock.AdBlocker
+import com.project.atlas.adblock.FilterSubscriptionManager
 import com.project.atlas.core.ActionRegistry
 import com.project.atlas.core.AtlasDownloader
 import com.project.atlas.core.BrowserTab
@@ -105,9 +106,13 @@ import com.project.atlas.core.UserAgentPreset
 import com.project.atlas.data.AppSettings
 import android.app.DownloadManager
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.webkit.URLUtil
 import com.project.atlas.data.DownloadRecord
 import com.project.atlas.data.DownloadStore
+import com.project.atlas.data.ResolvedSiteSettings
 import com.project.atlas.data.ShortcutItem
 import com.project.atlas.data.SiteSettingsStore
 import com.project.atlas.data.Store
@@ -117,6 +122,7 @@ import com.project.atlas.ui.WallpaperManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -132,6 +138,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeScrim: View
     private lateinit var homeBrandTitle: TextView
     private lateinit var speedDialGrid: RecyclerView
+    private lateinit var homeShortcutsContainer: LinearLayout
 
     private lateinit var unifiedBar: LinearLayout
     private lateinit var urlPill: LinearLayout
@@ -208,6 +215,15 @@ class MainActivity : AppCompatActivity() {
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var barHidden = false
     private var defaultBarColor = 0
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private val detectorPillScheduled = AtomicBoolean(false)
+    @Volatile
+    private var lastDetectorPillUpdateMs = 0L
+    private val detectorPillRunnable = Runnable {
+        detectorPillScheduled.set(false)
+        lastDetectorPillUpdateMs = SystemClock.uptimeMillis()
+        updateDetectorPill()
+    }
 
     private lateinit var ttsController: TtsReaderController
 
@@ -246,10 +262,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Atomic pending wipe check BEFORE creating any WebView
         val pendingMask = DataCleaner.consumePendingWipe(this)
-        if (pendingMask != 0) DataCleaner.applyNow(this, pendingMask, null)
-
         AdBlocker.syncFromPrefs(this)
         applyOrientation()
 
@@ -273,6 +286,12 @@ class MainActivity : AppCompatActivity() {
         applyToolbarPreferences()
         if (intent?.getBooleanExtra(EXTRA_OPEN_APPEARANCE_EDITOR, false) == true) {
             openAppearanceEditor()
+        }
+        window.decorView.post {
+            if (pendingMask != 0) {
+                DataCleaner.applyNow(this, pendingMask, null)
+            }
+            FilterSubscriptionManager.autoUpdateIfStale(applicationContext)
         }
     }
 
@@ -301,8 +320,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        resetBarSwipe()
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
+        Store.flushPending()
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         val keepActiveRunning = inPip || customView != null
         tabs.forEachIndexed { idx, t ->
@@ -398,30 +419,53 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            resetBarSwipe()
+            if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
+        }
+    }
+
+    private fun resetBarSwipe() {
+        barSwipeTracking = false
+        barSwipeConsumed = false
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (AppSettings.gestureNav(this) && !isFullscreen && customView == null && unifiedBar.visibility == View.VISIBLE && omniboxOverlay.visibility != View.VISIBLE && appearanceEditorDock.visibility != View.VISIBLE) {
+        val barGesturesAllowed = AppSettings.gestureNav(this) &&
+            !isFullscreen &&
+            customView == null &&
+            unifiedBar.visibility == View.VISIBLE &&
+            omniboxOverlay.visibility != View.VISIBLE &&
+            appearanceEditorDock.visibility != View.VISIBLE
+        if (!barGesturesAllowed) {
+            resetBarSwipe()
+        } else {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     unifiedBar.getGlobalVisibleRect(barRect)
-                    barRect.top -= dp(12)
-                    barRect.bottom += dp(8)
                     if (barRect.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
                         barSwipeTracking = true
                         barSwipeConsumed = false
                         barSwipeStartX = ev.rawX
                         barSwipeStartY = ev.rawY
                     } else {
-                        barSwipeTracking = false
-                        barSwipeConsumed = false
+                        resetBarSwipe()
                     }
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    resetBarSwipe()
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (barSwipeTracking && !barSwipeConsumed) {
                         val dx = ev.rawX - barSwipeStartX
                         val dy = ev.rawY - barSwipeStartY
-                        val horizThresh = dp(28).toFloat()
-                        val vertThresh = dp(28).toFloat()
-                        if (abs(dx) > horizThresh && abs(dx) > abs(dy) * 1.15f) {
+                        val horizThresh = dp(36).toFloat()
+                        val vertThresh = dp(36).toFloat()
+                        if (dy > vertThresh && abs(dy) > abs(dx) * 1.3f) {
+                            resetBarSwipe()
+                        } else if (abs(dx) > horizThresh && abs(dx) > abs(dy) * 1.45f) {
                             barSwipeConsumed = true
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
@@ -432,7 +476,7 @@ class MainActivity : AppCompatActivity() {
                                 switchToTabAnimated(next, if (dx < 0) -1 else 1)
                             }
                             return true
-                        } else if (dy < -vertThresh && abs(dy) > abs(dx) * 1.15f) {
+                        } else if (dy < -vertThresh && abs(dy) > abs(dx) * 1.4f) {
                             barSwipeConsumed = true
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
@@ -445,8 +489,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val swallowed = barSwipeConsumed
-                    barSwipeTracking = false
-                    barSwipeConsumed = false
+                    resetBarSwipe()
                     if (swallowed) return true
                 }
             }
@@ -463,6 +506,8 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         exitVideoFullscreen()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        uiHandler.removeCallbacks(detectorPillRunnable)
+        resetBarSwipe()
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
         ttsController.shutdown()
@@ -484,6 +529,7 @@ class MainActivity : AppCompatActivity() {
         homeScrim = homeView.findViewById(R.id.homeScrim)
         homeBrandTitle = homeView.findViewById(R.id.homeBrandTitle)
         speedDialGrid = homeView.findViewById(R.id.speedDialGrid)
+        homeShortcutsContainer = homeView.findViewById(R.id.homeShortcutsContainer)
 
         unifiedBar = findViewById(R.id.unifiedBar)
         urlPill = findViewById(R.id.urlPill)
@@ -584,8 +630,8 @@ class MainActivity : AppCompatActivity() {
             val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
             val isFloating = if (isHome) AppSettings.toolbarStyle(this) == "floating" else false
             val isTop = AppSettings.toolbarPosition(this) == "top"
-            val barBaseDp = 52
-            val barGapDp = if (isHome && isFloating) 6 else 0
+            val barBaseDp = if (isHome && isFloating) 62 else 58
+            val barGapDp = if (isHome && isFloating) 8 else 0
 
             val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
             scrimLp.height = sys.top
@@ -616,6 +662,7 @@ class MainActivity : AppCompatActivity() {
             lp.leftMargin = sys.left
             lp.rightMargin = sys.right
             unifiedBar.layoutParams = lp
+            applyHomeShortcutsOffset()
 
             val fbLp = findBar.layoutParams as FrameLayout.LayoutParams
             fbLp.topMargin = findBarBaseTop + sys.top
@@ -679,7 +726,7 @@ class MainActivity : AppCompatActivity() {
             ttsBar.layoutParams = ttsLp
 
             val detLp = btnDetectorPill.layoutParams as FrameLayout.LayoutParams
-            detLp.bottomMargin = (if (isTop) 0 else sys.bottom) + dp(60)
+            detLp.bottomMargin = (if (isTop) 0 else sys.bottom) + dp(if (isTop) 12 else barBaseDp + barGapDp + 8)
             detLp.marginEnd = sys.right + dp(14)
             btnDetectorPill.layoutParams = detLp
 
@@ -761,9 +808,40 @@ class MainActivity : AppCompatActivity() {
             onClick = { item -> loadInCurrentTab(item.url) },
             onLongClick = { item -> showShortcutOptions(item) }
         )
+        applyHomeShortcutsOffset()
     }
 
     private fun refreshSpeedDial() = refreshWallpaper()
+
+    private fun applyHomeShortcutsOffset() {
+        if (!::homeShortcutsContainer.isInitialized) return
+        val offsetDp = AppSettings.homeShortcutsOffsetDp(this)
+        val isTop = AppSettings.toolbarPosition(this) == "top"
+        val isFloating = AppSettings.toolbarStyle(this) == "floating"
+        val topBarReservePx = if (isTop) dp(if (isFloating) 70 else 58) + dp(8) else dp(12)
+        val bottomBarReservePx = if (isTop) dp(24) else dp(if (isFloating) 70 else 58) + dp(12)
+        val minTopPx = lastSysTop + topBarReservePx
+        val safeBottomPx = lastSysBottom + bottomBarReservePx
+        val desiredTopPx = dp(170 + offsetDp)
+
+        val rootHeight = homeShortcutsContainer.height
+        val maxTopPx = if (rootHeight > 0) {
+            val logoH = if (homeBrandTitle.visibility == View.VISIBLE) {
+                homeBrandTitle.height + dp(20)
+            } else 0
+            val gridH = speedDialGrid.height
+            (rootHeight - safeBottomPx - logoH - gridH).coerceAtLeast(minTopPx)
+        } else {
+            desiredTopPx.coerceAtLeast(minTopPx)
+        }
+        val clampedTopPx = desiredTopPx.coerceIn(minTopPx, maxTopPx)
+        homeShortcutsContainer.setPadding(
+            dp(10),
+            clampedTopPx,
+            dp(10),
+            safeBottomPx
+        )
+    }
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupBarAndGestures() {
@@ -796,7 +874,7 @@ class MainActivity : AppCompatActivity() {
 
         if (isHome && isFloating) {
             // Home (about:home): container transparente + pílula flutuante translúcida + 3 ícones soltos
-            lp.height = dp(56)
+            lp.height = dp(62)
             lp.marginStart = dp(12)
             lp.marginEnd = dp(10)
             lp.topMargin = if (isTop) lastSysTop + dp(8) else 0
@@ -805,7 +883,7 @@ class MainActivity : AppCompatActivity() {
             unifiedBar.background = null
             unifiedBar.elevation = 0f
 
-            pillLp.height = dp(44)
+            pillLp.height = dp(48)
             pillLp.marginEnd = dp(14)
             val baseBg = getColor(R.color.bar_surface_translucent)
             val alpha = ((AppSettings.searchOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
@@ -823,8 +901,8 @@ class MainActivity : AppCompatActivity() {
             urlPill.background = pillDrawable
             urlPill.background?.setTintList(null)
         } else {
-            // Web / modo ancorado: barra rente à pílula de gestos (52dp + navigationBar inset)
-            lp.height = dp(52) + (if (isTop) 0 else lastSysBottom)
+            // Web / modo ancorado: barra rente à pílula de gestos (58dp + navigationBar inset)
+            lp.height = dp(58) + (if (isTop) 0 else lastSysBottom)
             lp.marginStart = 0
             lp.marginEnd = 0
             lp.topMargin = if (isTop) lastSysTop else 0
@@ -833,7 +911,7 @@ class MainActivity : AppCompatActivity() {
             unifiedBar.setBackgroundResource(R.drawable.bg_web_bar_docked)
             unifiedBar.elevation = dp(4).toFloat()
 
-            pillLp.height = dp(40)
+            pillLp.height = dp(44)
             pillLp.marginEnd = dp(8)
             urlPill.setBackgroundResource(R.drawable.bg_url_pill)
         }
@@ -844,12 +922,12 @@ class MainActivity : AppCompatActivity() {
         val pbLp = progressBar.layoutParams as FrameLayout.LayoutParams
         if (isTop) {
             pbLp.gravity = Gravity.TOP
-            pbLp.topMargin = lastSysTop + (if (isHome && isFloating) dp(64) else dp(48))
+            pbLp.topMargin = lastSysTop + (if (isHome && isFloating) dp(70) else dp(58))
             pbLp.bottomMargin = 0
         } else {
             pbLp.gravity = Gravity.BOTTOM
             pbLp.topMargin = 0
-            pbLp.bottomMargin = lastSysBottom + (if (isHome && isFloating) dp(66) else dp(48))
+            pbLp.bottomMargin = lastSysBottom + (if (isHome && isFloating) dp(70) else dp(58))
         }
         progressBar.layoutParams = pbLp
 
@@ -860,7 +938,7 @@ class MainActivity : AppCompatActivity() {
         statusBarScrim.layoutParams = scrimLp
         val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
         wcLp.topMargin = if (isFullscreen || isHome) 0 else lastSysTop
-        wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (lastSysBottom + dp(52))
+        wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (lastSysBottom + dp(if (isHome && isFloating) 62 else 58))
         webContainer.layoutParams = wcLp
         updateStatusBarAppearance(isHome)
         ViewCompat.requestApplyInsets(findViewById(R.id.rootContainer))
@@ -869,6 +947,7 @@ class MainActivity : AppCompatActivity() {
         } else {
             urlPill.visibility = View.VISIBLE
         }
+        applyHomeShortcutsOffset()
         if (!isFullscreen) showUnifiedBar()
     }
 
@@ -883,7 +962,7 @@ class MainActivity : AppCompatActivity() {
         if (barHidden) return
         barHidden = true
         val dir = if (AppSettings.toolbarPosition(this) == "top") -1f else 1f
-        unifiedBar.animate().translationY(dir * (unifiedBar.height.takeIf { it > 0 } ?: dp(104))).setDuration(180).start()
+        unifiedBar.animate().translationY(dir * (unifiedBar.height.takeIf { it > 0 } ?: dp(116))).setDuration(180).start()
     }
 
     private fun submitOmnibox() {
@@ -1060,12 +1139,13 @@ class MainActivity : AppCompatActivity() {
             s.offscreenPreRaster = true
         }
         val initialSite = SiteSettingsStore.resolve(this, tab.url)
+        tab.resolvedSiteSettings = initialSite
         s.setSupportMultipleWindows(true)
         s.javaScriptCanOpenWindowsAutomatically = initialSite.popupsAllowed
         if (AppSettings.algorithmicDark(this) && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, true)
         }
-        applyUserAgent(wv, AppSettings.desktopMode(this))
+        applyUserAgent(wv, resolveEffectiveDesktopMode(tab, initialSite))
 
         if (AppSettings.webrtcBlock(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
@@ -1109,11 +1189,15 @@ class MainActivity : AppCompatActivity() {
                 val mainUrl = tab.url
                 val reqHost = UrlUtils.extractHost(reqUrl)
                 val pageHost = UrlUtils.extractHost(mainUrl)
-                val resolved = SiteSettingsStore.resolve(this@MainActivity, mainUrl)
+                val resolved = if (request.isForMainFrame) {
+                    SiteSettingsStore.resolve(this@MainActivity, reqUrl).also { tab.resolvedSiteSettings = it }
+                } else {
+                    tab.resolvedSiteSettings ?: SiteSettingsStore.resolve(this@MainActivity, mainUrl).also { tab.resolvedSiteSettings = it }
+                }
                 val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost, request.isForMainFrame, tab.id)
                 NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"])
                 if (!blocked && tab == currentTab()) {
-                    runOnUiThread { updateDetectorPill() }
+                    scheduleDetectorPillUpdate()
                 }
                 if (blocked) return AdBlocker.emptyResponse()
                 return null
@@ -1129,7 +1213,7 @@ class MainActivity : AppCompatActivity() {
                         return true
                     }
                     is IntentFirewall.Action.ConfirmExternal -> {
-                        val resolved = SiteSettingsStore.resolve(this@MainActivity, tab.url)
+                        val resolved = getResolvedSiteSettings(tab, tab.url)
                         if (!resolved.openAppAllowed) return true
                         MaterialAlertDialogBuilder(this@MainActivity)
                             .setTitle("Abrir aplicativo externo?")
@@ -1149,7 +1233,9 @@ class MainActivity : AppCompatActivity() {
                 tab.url = target
                 tab.isLoading = true
                 val resolved = SiteSettingsStore.resolve(this@MainActivity, target)
+                tab.resolvedSiteSettings = resolved
                 view?.settings?.javaScriptCanOpenWindowsAutomatically = resolved.popupsAllowed
+                if (view != null) applyUserAgent(view, resolveEffectiveDesktopMode(tab, resolved))
                 AdBlocker.resetTabCounter(tab.id)
                 NetworkLogStore.clearTab(tab.id)
                 if (tab == currentTab()) updateChrome()
@@ -1169,7 +1255,7 @@ class MainActivity : AppCompatActivity() {
                 if (!tab.isPrivate && target.startsWith("http")) {
                     Store.addHistory(this@MainActivity, tab.title, target)
                 }
-                val resolved = SiteSettingsStore.resolve(this@MainActivity, target)
+                val resolved = getResolvedSiteSettings(tab, target)
                 if (resolved.cosmeticRules.isNotEmpty() && view != null) {
                     view.evaluateJavascript(PrivacyScripts.cosmeticCssJs(resolved.cosmeticRules), null)
                 }
@@ -1272,7 +1358,7 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 if (isFinishing || isDestroyed) return false
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val resolved = SiteSettingsStore.resolve(this@MainActivity, tab.url)
+                val resolved = getResolvedSiteSettings(tab, tab.url)
                 val allowed = isUserGesture || resolved.popupsAllowed
                 if (!allowed) {
                     return false
@@ -1604,10 +1690,23 @@ class MainActivity : AppCompatActivity() {
             WindowCompat.setDecorFitsSystemWindows(this, false)
         }
 
+        val isTop = AppSettings.toolbarPosition(this@MainActivity) == "top"
+        val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
+        val isFloating = if (isHome) AppSettings.toolbarStyle(this@MainActivity) == "floating" else false
+        val expectedBarDp = if (isHome && isFloating) 62 else 58
+        val floatingGap = if (isFloating) dp(8) else 0
+        fun currentBarContentHeight(navBottom: Int): Int {
+            if (isTop) return 0
+            val raw = unifiedBar.height
+            val contentH = if (isFloating) raw else (raw - navBottom)
+            val fallback = dp(expectedBarDp)
+            return if (raw > 0) contentH.coerceAtLeast(fallback) else fallback
+        }
+
         val content = layoutInflater.inflate(R.layout.sheet_browser_menu, null)
         val wrapper = FrameLayout(this).apply {
             val sideMargin = dp(10)
-            val baseBottomMargin = dp(10)
+            val baseBottomMargin = lastSysBottom + currentBarContentHeight(lastSysBottom) + floatingGap + dp(10)
             setPadding(sideMargin, 0, sideMargin, baseBottomMargin)
             clipToPadding = false
             setOnClickListener { dialog.dismiss() }
@@ -1627,7 +1726,8 @@ class MainActivity : AppCompatActivity() {
             val navBottom = insets.getInsets(
                 WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
             ).bottom
-            v.setPadding(dp(10), 0, dp(10), navBottom + dp(10))
+            val barH = currentBarContentHeight(navBottom)
+            v.setPadding(dp(10), 0, dp(10), navBottom + barH + floatingGap + dp(10))
             insets
         }
 
@@ -1712,11 +1812,11 @@ class MainActivity : AppCompatActivity() {
             "history" -> showHistoryDialog()
             "user_agent" -> showUserAgentDialog()
             "desktop" -> {
-                val next = !AppSettings.desktopMode(this)
-                AppSettings.setDesktopMode(this, next)
+                val next = !resolveEffectiveDesktopMode(tab)
+                tab.desktopOverride = next
                 applyUserAgent(tab.webView, next)
                 tab.webView.reload()
-                Toast.makeText(this, if (next) "Modo desktop ativado" else "Modo móvel ativado", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (next) "Modo desktop ativado (esta aba)" else "Modo móvel ativado (esta aba)", Toast.LENGTH_SHORT).show()
             }
             "orientation" -> cycleOrientation()
             "text_size" -> showTextSizeDialog()
@@ -1728,6 +1828,7 @@ class MainActivity : AppCompatActivity() {
                 val next = !AppSettings.blockAds(this)
                 AppSettings.setBlockAds(this, next)
                 AdBlocker.syncFromPrefs(this)
+                tabs.forEach { it.resolvedSiteSettings = null }
                 showDarkSnackbar(getString(if (next) R.string.adblock_enabled_msg else R.string.adblock_disabled_msg))
             }
             "add_favorite" -> showQuickAddFavoriteDialog(tab)
@@ -1783,6 +1884,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun getResolvedSiteSettings(tab: BrowserTab, url: String = tab.url): ResolvedSiteSettings {
+        tab.resolvedSiteSettings?.let { return it }
+        return SiteSettingsStore.resolve(this, url).also { tab.resolvedSiteSettings = it }
+    }
+
+    private fun invalidateSiteSettingsForHost(host: String) {
+        val normalized = UrlUtils.normalizeHost(host) ?: return
+        tabs.forEach { t ->
+            val tabHost = UrlUtils.normalizeHost(t.url)
+            if (tabHost == normalized || tabHost?.endsWith(".$normalized") == true) {
+                t.resolvedSiteSettings = null
+            }
+        }
+    }
+
+    private fun resolveEffectiveDesktopMode(
+        tab: BrowserTab,
+        resolved: ResolvedSiteSettings = getResolvedSiteSettings(tab)
+    ): Boolean = tab.desktopOverride ?: resolved.desktopMode
+
     private fun applyUserAgent(wv: WebView, desktop: Boolean) {
         wv.settings.userAgentString = if (desktop) AppSettings.DESKTOP_UA else {
             val preset = AppSettings.uaPreset(this)
@@ -1824,6 +1945,19 @@ class MainActivity : AppCompatActivity() {
                 currentTab()?.webView?.settings?.textZoom = zoom
             }
             .show()
+    }
+
+    private fun scheduleDetectorPillUpdate() {
+        val now = SystemClock.uptimeMillis()
+        val elapsed = now - lastDetectorPillUpdateMs
+        if (elapsed >= 300L) {
+            if (detectorPillScheduled.compareAndSet(false, true)) {
+                lastDetectorPillUpdateMs = now
+                uiHandler.post(detectorPillRunnable)
+            }
+        } else if (detectorPillScheduled.compareAndSet(false, true)) {
+            uiHandler.postDelayed(detectorPillRunnable, 300L - elapsed)
+        }
     }
 
     private fun updateDetectorPill() {
@@ -2087,7 +2221,14 @@ class MainActivity : AppCompatActivity() {
                 when (which) {
                     0 -> showTextSizeDialog()
                     1 -> showUserAgentDialog()
-                    2 -> SiteSettingsStore.update(this, host) { it.copy(desktopMode = !resolved.desktopMode) }
+                    2 -> {
+                        val nextDesktop = !resolved.desktopMode
+                        SiteSettingsStore.update(this, host) { it.copy(desktopMode = nextDesktop) }
+                        currentTab()?.let {
+                            it.desktopOverride = null
+                            applyUserAgent(it.webView, nextDesktop)
+                        }
+                    }
                     3 -> {
                         SiteSettingsStore.update(this, host) { it.copy(showImages = !resolved.showImages) }
                         currentTab()?.webView?.settings?.loadsImagesAutomatically = !resolved.showImages
@@ -2112,6 +2253,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     14 -> SiteSettingsStore.update(this, host) { it.copy(cosmeticRules = emptyList()) }
                 }
+                if (which in 2..14) invalidateSiteSettingsForHost(host)
                 if (which in listOf(2, 4, 11, 12)) currentTab()?.webView?.reload()
             }
             .show()
@@ -2227,6 +2369,7 @@ class MainActivity : AppCompatActivity() {
                 val p = presets[which]
                 AppSettings.setUaPreset(this, p)
                 currentTab()?.let {
+                    it.desktopOverride = false
                     applyUserAgent(it.webView, false)
                     it.webView.reload()
                 }
@@ -2252,16 +2395,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         val isTop = AppSettings.toolbarPosition(this@MainActivity) == "top"
+        val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
+        val isFloating = if (isHome) AppSettings.toolbarStyle(this@MainActivity) == "floating" else false
+        val expectedBarDp = if (isHome && isFloating) 62 else 58
+        val floatingGap = if (isFloating) dp(8) else 0
         val sideMargin = dp(10)
         fun currentBarContentHeight(navBottom: Int): Int {
             if (isTop) return 0
             val raw = unifiedBar.height
-            return if (raw > 0) (raw - navBottom).coerceAtLeast(dp(52)) else dp(52)
+            val contentH = if (isFloating) raw else (raw - navBottom)
+            val fallback = dp(expectedBarDp)
+            return if (raw > 0) contentH.coerceAtLeast(fallback) else fallback
         }
 
         val wrapper = FrameLayout(this).apply {
             val initBar = currentBarContentHeight(lastSysBottom)
-            setPadding(sideMargin, 0, sideMargin, lastSysBottom + initBar + dp(10))
+            setPadding(sideMargin, 0, sideMargin, lastSysBottom + initBar + floatingGap + dp(10))
             clipToPadding = false
             setOnClickListener { dialog.dismiss() }
             addView(
@@ -2280,14 +2429,14 @@ class MainActivity : AppCompatActivity() {
         list.layoutManager = LinearLayoutManager(this)
         val windowH = findViewById<View>(R.id.rootContainer).height
             .takeIf { it > 0 } ?: resources.displayMetrics.heightPixels
-        val maxH = (windowH - lastSysTop - lastSysBottom - dp(136)).coerceAtLeast(dp(120))
+        val maxH = (windowH - lastSysTop - lastSysBottom - dp(expectedBarDp + 84)).coerceAtLeast(dp(120))
 
         ViewCompat.setOnApplyWindowInsetsListener(wrapper) { v, insets ->
             val navBottom = insets.getInsets(
                 WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
             ).bottom
             val barH = currentBarContentHeight(navBottom)
-            v.setPadding(sideMargin, 0, sideMargin, navBottom + barH + dp(10))
+            v.setPadding(sideMargin, 0, sideMargin, navBottom + barH + floatingGap + dp(10))
             insets
         }
 
@@ -2824,6 +2973,14 @@ class MainActivity : AppCompatActivity() {
                 addSliderRow("Raio do ícone (%)", 100, AppSettings.shortcutRadiusPct(this)) {
                     AppSettings.setShortcutRadiusPct(this, it); refreshWallpaper()
                 }
+                addSliderRow(
+                    "Posição vertical (+80 = padrão)",
+                    260,
+                    AppSettings.homeShortcutsOffsetDp(this) + 80
+                ) {
+                    AppSettings.setHomeShortcutsOffsetDp(this, it - 80)
+                    applyHomeShortcutsOffset()
+                }
                 addChipButtonRow(listOf(
                     "Ícone + Texto" to { AppSettings.setShortcutTextOnly(this, false); refreshWallpaper() },
                     "Só Texto" to { AppSettings.setShortcutTextOnly(this, true); refreshWallpaper() },
@@ -2881,6 +3038,7 @@ class MainActivity : AppCompatActivity() {
         fun onCosmeticPicked(host: String, selector: String) {
             activity.runOnUiThread {
                 SiteSettingsStore.addCosmeticRule(activity, host, selector)
+                activity.invalidateSiteSettingsForHost(host)
                 Toast.makeText(activity, "Regra salva: $selector", Toast.LENGTH_SHORT).show()
             }
         }
@@ -2889,7 +3047,7 @@ class MainActivity : AppCompatActivity() {
         fun onMediaDetected(url: String, kind: String) {
             val tabId = activity.currentTab()?.id ?: return
             NetworkLogStore.recordMedia(url, tabId, kindHint = kind, source = "dom")
-            activity.runOnUiThread { activity.updateDetectorPill() }
+            activity.scheduleDetectorPillUpdate()
         }
     }
 

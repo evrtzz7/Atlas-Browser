@@ -4,26 +4,22 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.util.Base64
 import androidx.preference.PreferenceManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.Executors
 
-data class WebDavConfig(val serverUrl: String, val username: String, val password: String)
-data class BackupResult(val ok: Boolean, val message: String, val httpCode: Int = 0)
+data class BackupResult(val ok: Boolean, val message: String)
 
 object BackupManager {
     private const val SCHEMA_VERSION = 1
     private const val MAX_BACKUP_BYTES = 5 * 1024 * 1024
     private const val STORE_PREF = "atlas_store"
 
-    private val EXCLUDED_PREF_KEYS = setOf("pending_cache_clear", "webdav_password", "webdav_username", "webdav_url")
+    private val EXCLUDED_PREF_KEYS = setOf("pending_cache_clear")
     private val ioExecutor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -123,57 +119,6 @@ object BackupManager {
                 BackupResult(false, "Falha ao importar: ${e.message ?: "erro"}")
             }
             mainHandler.post { onDone(res) }
-        }
-    }
-
-    fun webDavUploadAsync(ctx: Context, config: WebDavConfig, onDone: (BackupResult) -> Unit) {
-        val appCtx = ctx.applicationContext
-        ioExecutor.execute {
-            val body = buildBackupJson(appCtx).toString(2).toByteArray(StandardCharsets.UTF_8)
-            val res = executeWebDav(config, "PUT", body).first
-            mainHandler.post { onDone(res) }
-        }
-    }
-
-    fun webDavDownloadAsync(ctx: Context, config: WebDavConfig, onDone: (BackupResult) -> Unit) {
-        val appCtx = ctx.applicationContext
-        ioExecutor.execute {
-            val (status, bytes) = executeWebDav(config, "GET", null)
-            val finalRes = if (!status.ok || bytes == null) status else applyBackupJson(appCtx, String(bytes, StandardCharsets.UTF_8))
-            mainHandler.post { onDone(finalRes) }
-        }
-    }
-
-    private fun executeWebDav(config: WebDavConfig, method: String, body: ByteArray?): Pair<BackupResult, ByteArray?> {
-        val urlStr = config.serverUrl.trim()
-        if (!urlStr.startsWith("https://", ignoreCase = true)) {
-            return BackupResult(false, "WebDAV exige HTTPS") to null
-        }
-        var conn: HttpURLConnection? = null
-        return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = 10_000
-                readTimeout = 20_000
-                instanceFollowRedirects = false
-                useCaches = false
-                val auth = "${config.username}:${config.password}".toByteArray(StandardCharsets.UTF_8)
-                setRequestProperty("Authorization", "Basic " + Base64.encodeToString(auth, Base64.NO_WRAP))
-                if (body != null) {
-                    doOutput = true
-                    setFixedLengthStreamingMode(body.size)
-                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                }
-            }
-            if (body != null) conn.outputStream.use { it.write(body) }
-            val code = conn.responseCode
-            val ok = code in 200..299
-            val data = if (ok && method == "GET") conn.inputStream.use { readCapped(it) } else null
-            BackupResult(ok, if (ok) "WebDAV $method OK ($code)" else "WebDAV erro ($code)", code) to data
-        } catch (e: Exception) {
-            BackupResult(false, "Erro WebDAV: ${e.message ?: "rede"}") to null
-        } finally {
-            conn?.disconnect()
         }
     }
 

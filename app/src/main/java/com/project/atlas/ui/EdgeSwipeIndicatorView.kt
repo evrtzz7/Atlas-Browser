@@ -46,6 +46,7 @@ class EdgeSwipeIndicatorView @JvmOverloads constructor(
     private var canNavigate: Boolean = true
     private var extraScale: Float = 1f
     private var fadeAlpha: Float = 1f
+    private val screenLoc = IntArray(2)
 
     private var activeAnimator: ValueAnimator? = null
 
@@ -180,6 +181,8 @@ class EdgeSwipeIndicatorView @JvmOverloads constructor(
 
     private fun resetAndHide() {
         progress = 0f
+        touchY = -1f
+        canNavigate = true
         extraScale = 1f
         fadeAlpha = 1f
         visibility = GONE
@@ -209,7 +212,13 @@ class EdgeSwipeIndicatorView @JvmOverloads constructor(
             width + circleRadius - (circleRadius + maxSlideInset) * eased
         }
 
-        val cy = height * 0.5f
+        val cy = if (touchY > 0f && height > verticalMargin * 2f) {
+            getLocationOnScreen(screenLoc)
+            val localY = touchY - screenLoc[1]
+            max(verticalMargin, min(height - verticalMargin, localY))
+        } else {
+            height * 0.5f
+        }
 
         val scale = (0.88f + 0.12f * eased + if (ready) 0.04f else 0f) * extraScale
         val r = circleRadius * scale

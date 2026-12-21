@@ -1,6 +1,7 @@
 package com.project.atlas
 
 import android.app.DownloadManager
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -235,6 +236,8 @@ class DownloadsActivity : AppCompatActivity() {
             onItemClick = { record, anchor ->
                 if (isEditMode) {
                     toggleSelection(record)
+                } else if (record.status == DownloadStatus.COMPLETED) {
+                    openDownload(record)
                 } else {
                     showItemMenu(record, anchor)
                 }
@@ -461,9 +464,7 @@ class DownloadsActivity : AppCompatActivity() {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 MENU_OPEN -> {
-                    if (!DownloadStore.open(this, record)) {
-                        Toast.makeText(this, "Arquivo indisponível para abrir", Toast.LENGTH_SHORT).show()
-                    }
+                    openDownload(record)
                     true
                 }
                 MENU_RENAME -> {
@@ -492,6 +493,45 @@ class DownloadsActivity : AppCompatActivity() {
             }
         }
         popup.show()
+    }
+
+    private fun openDownload(record: DownloadRecord) {
+        val uri = DownloadStore.resolveUri(this, record)
+        if (uri == null) {
+            Toast.makeText(this, "Arquivo indisponível para abrir", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val mime = resolveOpenMimeType(record, uri)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                startActivity(Intent.createChooser(intent, "Abrir com"))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Nenhum app encontrado para abrir este arquivo", Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: Exception) {
+            Toast.makeText(this, "Arquivo indisponível para abrir", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun resolveOpenMimeType(record: DownloadRecord, uri: Uri): String {
+        val ext = record.filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return when (ext) {
+            "apk" -> "application/vnd.android.package-archive"
+            "zip" -> "application/zip"
+            else -> record.mimeType
+                .substringBefore(';')
+                .trim()
+                .takeIf { it.isNotBlank() && it != "application/octet-stream" }
+                ?: ext.takeIf { it.isNotBlank() }?.let { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
+                ?: runCatching { contentResolver.getType(uri) }.getOrNull()
+                ?: "*/*"
+        }
     }
 
     private fun shareDownload(record: DownloadRecord) {

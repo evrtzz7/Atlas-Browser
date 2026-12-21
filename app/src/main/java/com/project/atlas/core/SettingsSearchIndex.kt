@@ -33,7 +33,6 @@ object SettingsSearchIndex {
         SettingSearchEntry("clear_now", "Limpar dados", "Dados & Armazenamento", "cache historico cookies apagar formulario", "open_clear_now"),
         SettingSearchEntry("clear_exit", "Limpar dados ao sair", "Dados & Armazenamento", "fechar sair apagar automatico", "open_clear_exit"),
         SettingSearchEntry("backup", "Exportar / Importar perfil JSON", "Dados & Armazenamento", "backup restaurar saf", "cat_advanced"),
-        SettingSearchEntry("webdav", "Sincronização WebDAV", "Dados & Armazenamento", "sync nuvem nextcloud", "cat_advanced"),
         SettingSearchEntry("filters", "Listas de filtros", "Avançado", "easylist hosts assinatura", "cat_advanced"),
         SettingSearchEntry("scripts", "Scripts de usuário", "Avançado", "javascript extensao userscripts quarentena sha256", "cat_advanced"),
         SettingSearchEntry("images", "Mostrar imagens", "Avançado", "economia dados carregar fotos", "cat_advanced"),

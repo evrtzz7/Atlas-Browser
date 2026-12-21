@@ -6,6 +6,10 @@ import com.project.atlas.core.UrlUtils
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 data class SavedItem(
     val title: String,
@@ -38,8 +42,19 @@ object Store {
     private const val MAX_HISTORY = 500
     private const val MAX_SHORTCUTS = 24
     private const val MAX_CLOSED_TABS = 15
+    private const val FLUSH_DELAY_MS = 1500L
 
     private val DEFAULT_SHORTCUTS: List<ShortcutItem> = emptyList()
+
+    private val ioExecutor: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
+        Thread(r, "atlas-store-writer").apply { isDaemon = true }
+    }
+    private var appContext: Context? = null
+    private var pendingFlushFuture: ScheduledFuture<*>? = null
+    private var bookmarksDirty = false
+    private var historyDirty = false
+    private var shortcutsDirty = false
+    private var closedTabsDirty = false
 
     private var bookmarksCache: MutableList<SavedItem>? = null
     private var historyCache: MutableList<SavedItem>? = null
@@ -63,10 +78,64 @@ object Store {
 
     @Synchronized
     fun invalidateCache() {
+        pendingFlushFuture?.cancel(false)
+        pendingFlushFuture = null
+        bookmarksDirty = false
+        historyDirty = false
+        shortcutsDirty = false
+        closedTabsDirty = false
         bookmarksCache = null
         historyCache = null
         shortcutsCache = null
         closedTabsCache = null
+    }
+
+    private fun scheduleFlushLocked(ctx: Context) {
+        appContext = ctx.applicationContext
+        if (pendingFlushFuture?.isDone == false) return
+        pendingFlushFuture = ioExecutor.schedule(
+            { flushPending() },
+            FLUSH_DELAY_MS,
+            TimeUnit.MILLISECONDS
+        )
+    }
+
+    fun flushPending() {
+        val ctx: Context
+        val bmSnap: List<SavedItem>?
+        val histSnap: List<SavedItem>?
+        val scSnap: List<ShortcutItem>?
+        val closedSnap: List<ClosedTab>?
+
+        synchronized(this) {
+            ctx = appContext ?: return
+            pendingFlushFuture?.cancel(false)
+            pendingFlushFuture = null
+
+            bmSnap = if (bookmarksDirty) bookmarksCache?.toList() else null
+            histSnap = if (historyDirty) historyCache?.toList() else null
+            scSnap = if (shortcutsDirty) shortcutsCache?.toList() else null
+            closedSnap = if (closedTabsDirty) closedTabsCache?.toList() else null
+
+            bookmarksDirty = false
+            historyDirty = false
+            shortcutsDirty = false
+            closedTabsDirty = false
+        }
+
+        if (bmSnap == null && histSnap == null && scSnap == null && closedSnap == null) return
+
+        ioExecutor.execute {
+            val editor = prefs(ctx).edit()
+            if (bmSnap != null) editor.putString(KEY_BOOKMARKS, encodeSavedList(bmSnap))
+            if (histSnap != null) editor.putString(KEY_HISTORY, encodeSavedList(histSnap))
+            if (scSnap != null) {
+                editor.putString(KEY_SHORTCUTS, encodeShortcuts(scSnap))
+                editor.putBoolean(KEY_SHORTCUTS_SEEDED, true)
+            }
+            if (closedSnap != null) editor.putString(KEY_CLOSED_TABS, encodeClosedTabs(closedSnap))
+            editor.apply()
+        }
     }
 
     private fun parseSavedList(raw: String?): MutableList<SavedItem> {
@@ -88,7 +157,7 @@ object Store {
         return out
     }
 
-    private fun writeSavedList(ctx: Context, key: String, list: List<SavedItem>) {
+    private fun encodeSavedList(list: List<SavedItem>): String {
         val arr = JSONArray()
         for (item in list) {
             arr.put(JSONObject().apply {
@@ -98,7 +167,15 @@ object Store {
                 if (item.folder.isNotBlank()) put("folder", item.folder)
             })
         }
-        prefs(ctx).edit().putString(key, arr.toString()).apply()
+        return arr.toString()
+    }
+
+    private fun writeSavedList(ctx: Context, key: String, list: List<SavedItem>) {
+        when (key) {
+            KEY_BOOKMARKS -> bookmarksDirty = true
+            KEY_HISTORY -> historyDirty = true
+        }
+        scheduleFlushLocked(ctx)
     }
 
     private fun parseShortcuts(raw: String?): MutableList<ShortcutItem> {
@@ -115,7 +192,7 @@ object Store {
         return out
     }
 
-    private fun writeShortcuts(ctx: Context, list: List<ShortcutItem>) {
+    private fun encodeShortcuts(list: List<ShortcutItem>): String {
         val arr = JSONArray()
         for (item in list) {
             arr.put(JSONObject().apply {
@@ -124,10 +201,12 @@ object Store {
                 put("iconText", item.iconText)
             })
         }
-        prefs(ctx).edit()
-            .putString(KEY_SHORTCUTS, arr.toString())
-            .putBoolean(KEY_SHORTCUTS_SEEDED, true)
-            .apply()
+        return arr.toString()
+    }
+
+    private fun writeShortcuts(ctx: Context, list: List<ShortcutItem>) {
+        shortcutsDirty = true
+        scheduleFlushLocked(ctx)
     }
 
     private fun parseClosedTabs(raw: String?): MutableList<ClosedTab> {
@@ -149,7 +228,7 @@ object Store {
         return out
     }
 
-    private fun writeClosedTabs(ctx: Context, list: List<ClosedTab>) {
+    private fun encodeClosedTabs(list: List<ClosedTab>): String {
         val arr = JSONArray()
         for (tab in list) {
             if (tab.isPrivate) continue
@@ -160,7 +239,12 @@ object Store {
                 put("isPrivate", false)
             })
         }
-        prefs(ctx).edit().putString(KEY_CLOSED_TABS, arr.toString()).apply()
+        return arr.toString()
+    }
+
+    private fun writeClosedTabs(ctx: Context, list: List<ClosedTab>) {
+        closedTabsDirty = true
+        scheduleFlushLocked(ctx)
     }
 
     private fun ensureBookmarkLocked(ctx: Context, title: String, url: String, folder: String = "") {
@@ -431,7 +515,12 @@ object Store {
     @Synchronized
     fun clearHistory(ctx: Context) {
         historyCache = mutableListOf()
-        writeSavedList(ctx, KEY_HISTORY, emptyList())
+        historyDirty = false
+        val appCtx = ctx.applicationContext
+        appContext = appCtx
+        ioExecutor.execute {
+            prefs(appCtx).edit().putString(KEY_HISTORY, "[]").apply()
+        }
     }
 
     // Recently Closed Tabs Stack
