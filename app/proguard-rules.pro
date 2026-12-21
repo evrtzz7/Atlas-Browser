@@ -27,3 +27,15 @@
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
+
+-keepclassmembers class com.project.atlas.data.DownloadStore {
+    private java.util.List cache;
+}
+
+-keepclassmembers class androidx.appcompat.widget.PopupMenu {
+    androidx.appcompat.view.menu.MenuPopupHelper mPopup;
+}
+
+-keepclassmembers class androidx.appcompat.view.menu.MenuPopupHelper {
+    public void setForceShowIcon(boolean);
+}
