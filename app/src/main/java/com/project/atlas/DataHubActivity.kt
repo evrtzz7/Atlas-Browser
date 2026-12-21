@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.ContextThemeWrapper
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -47,13 +46,11 @@ class DataHubActivity : AppCompatActivity() {
         private const val MENU_OPEN_NEW_TAB = 1
         private const val MENU_COPY_LINK = 2
         private const val MENU_DELETE_ITEM = 3
-        private const val HISTORY_PAGE_SIZE = 150
     }
 
     sealed class ListRow {
         data class Header(val title: String) : ListRow()
         data class Item(val entry: HubEntry) : ListRow()
-        data class LoadMore(val remaining: Int) : ListRow()
     }
 
     data class HubEntry(
@@ -83,7 +80,6 @@ class DataHubActivity : AppCompatActivity() {
     private var activeTab = TAB_BOOKMARKS
     private var editMode = false
     private var query = ""
-    private var historyDisplayLimit = HISTORY_PAGE_SIZE
     private var currentEntries: List<HubEntry> = emptyList()
     private val selectedIds = LinkedHashSet<String>()
 
@@ -139,7 +135,6 @@ class DataHubActivity : AppCompatActivity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
-                historyDisplayLimit = HISTORY_PAGE_SIZE
                 btnHubClearSearch.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
                 renderList()
             }
@@ -184,7 +179,6 @@ class DataHubActivity : AppCompatActivity() {
 
     private fun switchTab(tab: Int) {
         activeTab = tab
-        historyDisplayLimit = HISTORY_PAGE_SIZE
         selectedIds.clear()
         editMode = false
         updateBottomBars()
@@ -263,22 +257,14 @@ class DataHubActivity : AppCompatActivity() {
         }
 
         val rows: List<ListRow> = if (activeTab == TAB_HISTORY) {
-            val visible = if (currentEntries.size > historyDisplayLimit) {
-                currentEntries.take(historyDisplayLimit)
-            } else {
-                currentEntries
-            }
             val grouped = LinkedHashMap<String, MutableList<HubEntry>>()
-            for (e in visible) {
+            for (e in currentEntries) {
                 grouped.getOrPut(formatGroupDate(e.timeMs)) { mutableListOf() }.add(e)
             }
             buildList {
                 for ((header, items) in grouped) {
                     add(ListRow.Header(header))
                     for (item in items) add(ListRow.Item(item))
-                }
-                if (currentEntries.size > historyDisplayLimit) {
-                    add(ListRow.LoadMore(currentEntries.size - historyDisplayLimit))
                 }
             }
         } else {
@@ -312,11 +298,7 @@ class DataHubActivity : AppCompatActivity() {
             },
             onOpen = { entry -> returnUrlAndFinish(entry.openTarget, openInNewTab = false) },
             onLongPress = { anchor, entry -> showHistoryItemMenu(anchor, entry) },
-            onDelete = { entry -> deleteSingle(entry) },
-            onLoadMore = {
-                historyDisplayLimit += HISTORY_PAGE_SIZE
-                renderList()
-            }
+            onDelete = { entry -> deleteSingle(entry) }
         )
     }
 
@@ -417,8 +399,7 @@ class DataHubActivity : AppCompatActivity() {
         private val onToggleSelect: (String) -> Unit,
         private val onOpen: (HubEntry) -> Unit,
         private val onLongPress: (View, HubEntry) -> Unit,
-        private val onDelete: (HubEntry) -> Unit,
-        private val onLoadMore: () -> Unit
+        private val onDelete: (HubEntry) -> Unit
     ) : RecyclerView.Adapter<HubAdapter.VH>() {
 
         private val hourFmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
@@ -442,22 +423,6 @@ class DataHubActivity : AppCompatActivity() {
                 is ListRow.Header -> {
                     holder.header.visibility = View.VISIBLE
                     holder.header.text = r.title
-                    holder.header.gravity = Gravity.START
-                    holder.header.setTextColor(holder.itemView.context.getColor(R.color.text_secondary))
-                    holder.header.isClickable = false
-                    holder.header.isFocusable = false
-                    holder.header.setOnClickListener(null)
-                    holder.row.visibility = View.GONE
-                    holder.divider.visibility = View.GONE
-                }
-                is ListRow.LoadMore -> {
-                    holder.header.visibility = View.VISIBLE
-                    holder.header.text = "Mostrar mais (${r.remaining})"
-                    holder.header.gravity = Gravity.CENTER
-                    holder.header.setTextColor(holder.itemView.context.getColor(R.color.accent))
-                    holder.header.isClickable = true
-                    holder.header.isFocusable = true
-                    holder.header.setOnClickListener { onLoadMore() }
                     holder.row.visibility = View.GONE
                     holder.divider.visibility = View.GONE
                 }

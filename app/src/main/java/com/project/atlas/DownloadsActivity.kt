@@ -448,12 +448,11 @@ class DownloadsActivity : AppCompatActivity() {
         val themedCtx = ContextThemeWrapper(this, R.style.ThemeOverlay_Atlas_DarkPopupMenu)
         val popup = PopupMenu(themedCtx, anchor)
         popup.menu.add(0, MENU_OPEN, 0, "Abrir com").setIcon(R.drawable.ic_open_external)
-        popup.menu.add(0, MENU_OPEN_FOLDER, 1, "Abrir pasta").setIcon(R.drawable.ic_storage)
-        popup.menu.add(0, MENU_RENAME, 2, "Renomear").setIcon(R.drawable.ic_edit)
-        popup.menu.add(0, MENU_REDOWNLOAD, 3, "Baixar novamente").setIcon(R.drawable.ic_refresh)
-        popup.menu.add(0, MENU_COPY_LINK, 4, "Copiar link do download").setIcon(R.drawable.ic_info)
-        popup.menu.add(0, MENU_SHARE, 5, "Compartilhar").setIcon(R.drawable.ic_share)
-        popup.menu.add(0, MENU_DELETE, 6, "Excluir").setIcon(R.drawable.ic_delete)
+        popup.menu.add(0, MENU_RENAME, 1, "Renomear").setIcon(R.drawable.ic_edit)
+        popup.menu.add(0, MENU_REDOWNLOAD, 2, "Baixar novamente").setIcon(R.drawable.ic_refresh)
+        popup.menu.add(0, MENU_COPY_LINK, 3, "Copiar link do download").setIcon(R.drawable.ic_info)
+        popup.menu.add(0, MENU_SHARE, 4, "Compartilhar").setIcon(R.drawable.ic_share)
+        popup.menu.add(0, MENU_DELETE, 5, "Excluir").setIcon(R.drawable.ic_delete)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             popup.setForceShowIcon(true)
@@ -471,10 +470,6 @@ class DownloadsActivity : AppCompatActivity() {
             when (item.itemId) {
                 MENU_OPEN -> {
                     openDownload(record)
-                    true
-                }
-                MENU_OPEN_FOLDER -> {
-                    openDownloadsFolder()
                     true
                 }
                 MENU_RENAME -> {
@@ -545,23 +540,6 @@ class DownloadsActivity : AppCompatActivity() {
             }
         } catch (_: Exception) {
             Toast.makeText(this, "Arquivo indisponível para abrir", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun openDownloadsFolder() {
-        val folderUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload")
-        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(folderUri, "vnd.android.document/directory")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        try {
-            startActivity(viewIntent)
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS))
-            } catch (_: Exception) {
-                Toast.makeText(this, "Nenhum gerenciador de arquivos encontrado", Toast.LENGTH_SHORT).show()
-            }
         }
     }
 
@@ -845,7 +823,6 @@ class DownloadsActivity : AppCompatActivity() {
         private const val MENU_COPY_LINK = 4
         private const val MENU_SHARE = 5
         private const val MENU_DELETE = 6
-        private const val MENU_OPEN_FOLDER = 7
 
         private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "heic")
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "avi", "flv", "3gp")

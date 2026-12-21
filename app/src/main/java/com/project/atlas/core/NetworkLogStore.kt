@@ -27,6 +27,8 @@ object NetworkLogStore {
     private const val MAX_MEDIA = 120
     private val entries = ArrayDeque<NetworkEntry>(MAX_ENTRIES)
     private val media = LinkedHashMap<String, MediaResource>()
+    private val KNOWN_MEDIA_EXTS = arrayOf("m3u8", "mpd", "mp4", "m4v", "webm", "mkv", "mov", "mp3", "m4a", "aac", "flac", "ogg", "wav")
+    private val MEDIA_KINDS = setOf("HLS", "DASH", "VIDEO", "AUDIO", "IMG")
 
     @Synchronized
     fun record(
@@ -34,9 +36,10 @@ object NetworkLogStore {
         blocked: Boolean,
         tabId: String = "global",
         mimeHint: String? = null,
-        source: String = "net"
+        source: String = "net",
+        hostHint: String? = null
     ) {
-        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
+        val host = hostHint ?: runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
         val type = classify(url, mimeHint)
         if (entries.size >= MAX_ENTRIES) entries.removeFirst()
         entries.addLast(NetworkEntry(System.currentTimeMillis(), url, host, type, blocked))
@@ -52,7 +55,7 @@ object NetworkLogStore {
         if (clean.isEmpty() || clean.startsWith("blob:") || clean.startsWith("data:") || clean.startsWith("about:")) return
         val host = runCatching { Uri.parse(clean).host?.lowercase(Locale.ROOT).orEmpty() }.getOrDefault("")
         val detected = classify(clean, kindHint)
-        val finalKind = if (detected in setOf("HLS", "DASH", "VIDEO", "AUDIO", "IMG")) {
+        val finalKind = if (detected in MEDIA_KINDS) {
             detected
         } else {
             when (kindHint?.lowercase(Locale.ROOT)) {
@@ -122,8 +125,7 @@ object NetworkLogStore {
 
     private fun extractExt(url: String, kind: String): String {
         val clean = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
-        val known = listOf("m3u8", "mpd", "mp4", "m4v", "webm", "mkv", "mov", "mp3", "m4a", "aac", "flac", "ogg", "wav")
-        for (e in known) {
+        for (e in KNOWN_MEDIA_EXTS) {
             if (clean.endsWith(".$e")) return e
         }
         return when (kind) {

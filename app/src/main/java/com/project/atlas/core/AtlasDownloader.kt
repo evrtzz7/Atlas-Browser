@@ -245,35 +245,25 @@ object AtlasDownloader {
             return false
         }
 
+        val filename = existingTask?.filename
+            ?: record?.filename?.takeIf { it.isNotBlank() }
+            ?: sanitizeFilename(URLUtil.guessFileName(url, null, record?.mimeType), record?.mimeType)
         val mime = existingTask?.mimeType
             ?: normalizeMime(record?.mimeType)
             ?: "application/octet-stream"
-        val filename = existingTask?.filename
-            ?: sanitizeFilename(
-                record?.filename?.takeIf { it.isNotBlank() }
-                    ?: URLUtil.guessFileName(url, null, mime),
-                mime
-            )
 
-        var rejected = false
-        val task = activeTasks.compute(id) { _, current ->
-            if (current != null && current.running.get()) {
-                rejected = true
-                return@compute current
-            }
-            (current ?: DownloadTask(
-                id = id,
-                url = url,
-                filename = filename,
-                mimeType = mime
-            )).apply {
-                pauseRequested.set(false)
-                cancelRequested.set(false)
-                if (!userAgent.isNullOrBlank()) this.userAgent = userAgent
-                if (!referer.isNullOrBlank()) this.referer = referer
-            }
-        } ?: return false
-        if (rejected) return false
+        val task = (existingTask ?: DownloadTask(
+            id = id,
+            url = url,
+            filename = filename,
+            mimeType = mime
+        )).apply {
+            pauseRequested.set(false)
+            cancelRequested.set(false)
+            if (!userAgent.isNullOrBlank()) this.userAgent = userAgent
+            if (!referer.isNullOrBlank()) this.referer = referer
+        }
+        activeTasks[id] = task
 
         val offset = partFileFor(appCtx, id).let { if (it.exists()) it.length() else 0L }
         DownloadStore.updateProgress(
@@ -830,16 +820,6 @@ object AtlasDownloader {
             }
 
             val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL && offset > 0L
-            if (isPartial) {
-                val rangeStart = parseContentRangeStart(activeConn.getHeaderField("Content-Range"))
-                if (rangeStart == null || rangeStart != offset) {
-                    runCatching { if (partFile.exists()) partFile.delete() }
-                    activeConn.disconnect()
-                    task.activeConn = null
-                    toast(appCtx, "Faixa inválida na resposta; reiniciando download")
-                    return executeHttpTransfer(appCtx, task, partFile, offset = 0L, isResumeAttempt = false)
-                }
-            }
             val appendMode = isPartial
             var written = if (appendMode) offset else 0L
 
@@ -958,10 +938,8 @@ object AtlasDownloader {
     }
 
     private fun partFileFor(appCtx: Context, id: Long): File {
-        val dir = File(appCtx.cacheDir, PART_DIR_NAME).canonicalFile
-        val part = File(dir, "dl_$id.part").canonicalFile
-        check(part.parentFile == dir) { "Caminho de arquivo parcial inválido" }
-        return part
+        val dir = File(appCtx.cacheDir, PART_DIR_NAME)
+        return File(dir, "dl_$id.part")
     }
 
     private fun sanitizeFilename(raw: String, fallbackMime: String? = null): String {
@@ -1026,15 +1004,6 @@ object AtlasDownloader {
             ?.trim()
             ?.lowercase(Locale.ROOT)
             ?.takeIf { it.isNotBlank() && it.contains('/') }
-    }
-
-    private fun parseContentRangeStart(header: String?): Long? {
-        if (header.isNullOrBlank()) return null
-        val trimmed = header.trim()
-        if (!trimmed.startsWith("bytes ", ignoreCase = true)) return null
-        val rangePart = trimmed.substring(6).substringBefore('/').trim()
-        if (rangePart == "*") return null
-        return rangePart.substringBefore('-').trim().toLongOrNull()?.takeIf { it >= 0L }
     }
 
     private fun parseContentRangeTotal(header: String?): Long? {

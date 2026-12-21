@@ -192,6 +192,18 @@ class MainActivity : AppCompatActivity() {
     private lateinit var omniboxSuggestions: LinearLayout
     private lateinit var btnOmniboxClear: ImageButton
     private lateinit var btnOmniboxGo: ImageButton
+    private var pendingOmniboxQuery = ""
+    private var lastOmniboxQuery: String? = null
+    private val omniboxSuggestRunnable = Runnable {
+        refreshOmniboxSuggestions(pendingOmniboxQuery)
+    }
+    private val suggestionHolders = ArrayList<SuggestionRowHolder>(6)
+    private class SuggestionRowHolder(
+        val root: LinearLayout,
+        val title: TextView,
+        val url: TextView,
+        var targetUrl: String = ""
+    )
     private var lastSysTop: Int = 0
     private var lastSysBottom: Int = 0
     private var animatingSwitch = false
@@ -213,6 +225,7 @@ class MainActivity : AppCompatActivity() {
     private var currentIndex = 0
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var barHidden = false
+    private var toolbarAutoHideScroll = false
     private var defaultBarColor = 0
     private val uiHandler = Handler(Looper.getMainLooper())
     private val detectorPillScheduled = AtomicBoolean(false)
@@ -354,8 +367,10 @@ class MainActivity : AppCompatActivity() {
         setupFindBar()
         setupBackNavigation()
 
-        val openedFromIntent = handleIncomingIntent(intent)
-        if (!openedFromIntent) {
+        val initialUrl = intent?.dataString
+        if (!initialUrl.isNullOrBlank()) {
+            createTab(initialUrl, incognito = false, switchTo = true)
+        } else {
             createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
         }
 
@@ -372,60 +387,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        setIntent(intent)
-        handleIncomingIntent(intent)
+        val url = intent.dataString
+        if (!url.isNullOrBlank()) createTab(url, incognito = false, switchTo = true)
         if (intent.getBooleanExtra(EXTRA_OPEN_APPEARANCE_EDITOR, false)) {
             loadInCurrentTab(UrlUtils.HOME_URL)
             openAppearanceEditor()
         }
-    }
-
-    private fun handleIncomingIntent(incoming: Intent?): Boolean {
-        val data = incoming?.data ?: return false
-        val scheme = data.scheme?.lowercase(Locale.ROOT).orEmpty()
-        if (scheme == "atlas") {
-            return when (data.host?.lowercase(Locale.ROOT)) {
-                "open" -> {
-                    val safeUrl = safeDeepLinkUrl(data.getQueryParameter("url")) ?: return false
-                    createTab(safeUrl, incognito = false, switchTo = true)
-                    true
-                }
-                "incognito" -> {
-                    val raw = data.getQueryParameter("url")
-                    val target = if (raw.isNullOrBlank()) UrlUtils.HOME_URL
-                    else safeDeepLinkUrl(raw) ?: return false
-                    createTab(target, incognito = true, switchTo = true)
-                    true
-                }
-                "search" -> {
-                    val query = data.getQueryParameter("q")?.trim().orEmpty()
-                    if (query.isEmpty()) return false
-                    val searchUrl = UrlUtils.searchUrl(
-                        AppSettings.searchEngine(this),
-                        query,
-                        AppSettings.customSearchUrl(this)
-                    )
-                    createTab(searchUrl, incognito = false, switchTo = true)
-                    true
-                }
-                else -> false
-            }
-        }
-        val safeUrl = safeDeepLinkUrl(incoming.dataString) ?: return false
-        createTab(safeUrl, incognito = false, switchTo = true)
-        return true
-    }
-
-    private fun safeDeepLinkUrl(raw: String?): String? {
-        val text = raw?.trim().orEmpty()
-        if (text.isEmpty() || UrlUtils.isBlockedScheme(text)) return null
-        val lower = text.lowercase(Locale.ROOT)
-        if (lower.startsWith("file:") || lower.startsWith("content:") ||
-            lower.startsWith("data:") || lower.startsWith("intent:") ||
-            lower.startsWith("atlas:")
-        ) return null
-        if (UrlUtils.isHttpUrl(text)) return text
-        return UrlUtils.normalizeShortcutUrl(text)
     }
 
     override fun onResume() {
@@ -630,6 +597,7 @@ class MainActivity : AppCompatActivity() {
         exitVideoFullscreen()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         uiHandler.removeCallbacks(detectorPillRunnable)
+        uiHandler.removeCallbacks(omniboxSuggestRunnable)
         resetBarSwipe()
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
@@ -991,6 +959,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyToolbarPreferences() {
         val pos = AppSettings.toolbarPosition(this)
         val style = AppSettings.toolbarStyle(this)
+        toolbarAutoHideScroll = AppSettings.toolbarAutoHide(this) == "scroll"
         val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
         val isTop = pos == "top"
         val isFloating = if (isHome) style == "floating" else false
@@ -1108,7 +1077,14 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {
                 val txt = s?.toString().orEmpty()
                 btnOmniboxClear.visibility = if (txt.isEmpty()) View.GONE else View.VISIBLE
-                refreshOmniboxSuggestions(txt)
+                pendingOmniboxQuery = txt
+                uiHandler.removeCallbacks(omniboxSuggestRunnable)
+                if (txt.isBlank()) {
+                    lastOmniboxQuery = ""
+                    omniboxSuggestions.visibility = View.GONE
+                } else {
+                    uiHandler.postDelayed(omniboxSuggestRunnable, 80L)
+                }
             }
         })
         omniboxInput.setOnEditorActionListener { _, actionId, event ->
@@ -1135,6 +1111,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun openOmnibox() {
         runCatching {
+            lastOmniboxQuery = null
             val cur = currentTab()?.url.orEmpty()
             val initial = if (cur == UrlUtils.HOME_URL || cur.isBlank()) "" else cur
             omniboxOverlay.visibility = View.VISIBLE
@@ -1153,6 +1130,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeOmnibox() {
+        uiHandler.removeCallbacks(omniboxSuggestRunnable)
+        lastOmniboxQuery = null
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         omniboxInput.windowToken?.let { imm?.hideSoftInputFromWindow(it, 0) }
         omniboxOverlay.visibility = View.GONE
@@ -1221,9 +1200,7 @@ class MainActivity : AppCompatActivity() {
     private fun applyTabLifecycleState(activeTab: BrowserTab?, pauseInactive: Boolean) {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         val hasVideoFullscreen = customView != null
-        val shouldTrimOldBackground = tabs.size > 4 && !inPip && !hasVideoFullscreen
-        val activeIdx = activeTab?.let { target -> tabs.indexOfFirst { it === target } } ?: currentIndex
-        tabs.forEachIndexed { idx, t ->
+        tabs.forEach { t ->
             val isActive = (t === activeTab)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
@@ -1240,9 +1217,6 @@ class MainActivity : AppCompatActivity() {
                 }
             } else if (pauseInactive && !inPip && !hasVideoFullscreen) {
                 runCatching { t.webView.onPause() }
-                if (shouldTrimOldBackground && kotlin.math.abs(idx - activeIdx) > 1) {
-                    runCatching { t.webView.clearCache(false) }
-                }
             }
         }
     }
@@ -1289,11 +1263,13 @@ class MainActivity : AppCompatActivity() {
             findCount.text = if (total == 0) "0/0" else "${active + 1}/$total"
         }
 
+        val hideScrollPx = dp(12)
+        val showScrollPx = dp(8)
         wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-            if (AppSettings.toolbarAutoHide(this) == "scroll") {
+            if (toolbarAutoHideScroll) {
                 val dy = scrollY - oldScrollY
-                if (dy > dp(12)) hideUnifiedBar()
-                else if (dy < -dp(8) || scrollY == 0) showUnifiedBar()
+                if (dy > hideScrollPx) hideUnifiedBar()
+                else if (dy < -showScrollPx || scrollY == 0) showUnifiedBar()
             }
         }
 
@@ -1317,17 +1293,20 @@ class MainActivity : AppCompatActivity() {
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val reqUrl = request?.url?.toString() ?: return null
-                val mainUrl = tab.url
-                val reqHost = UrlUtils.extractHost(reqUrl)
-                val pageHost = UrlUtils.extractHost(mainUrl)
+                val reqUri = request?.url ?: return null
+                val reqUrl = reqUri.toString()
+                val reqHost = reqUri.host?.lowercase(Locale.ROOT)?.removePrefix("www.")
+                val pageHost = tab.host.ifEmpty { UrlUtils.extractHost(tab.url).orEmpty() }.ifEmpty { null }
                 val resolved = if (request.isForMainFrame) {
-                    SiteSettingsStore.resolve(this@MainActivity, reqUrl).also { tab.resolvedSiteSettings = it }
+                    SiteSettingsStore.resolve(this@MainActivity, reqUrl).also {
+                        tab.resolvedSiteSettings = it
+                        tab.host = reqHost.orEmpty()
+                    }
                 } else {
-                    tab.resolvedSiteSettings ?: SiteSettingsStore.resolve(this@MainActivity, mainUrl).also { tab.resolvedSiteSettings = it }
+                    tab.resolvedSiteSettings ?: SiteSettingsStore.resolve(this@MainActivity, tab.url).also { tab.resolvedSiteSettings = it }
                 }
-                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost, request.isForMainFrame, tab.id)
-                NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"])
+                val blocked = !request.isForMainFrame && resolved.adBlockEnabled && AdBlocker.isBlocked(reqHost, pageHost, tab.id)
+                NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"], hostHint = reqHost)
                 if (!blocked && tab == currentTab()) {
                     scheduleDetectorPillUpdate()
                 }
@@ -1426,8 +1405,9 @@ class MainActivity : AppCompatActivity() {
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 if (tab != currentTab()) return
-                progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
-                progressBar.progress = newProgress
+                val targetVis = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                if (progressBar.visibility != targetVis) progressBar.visibility = targetVis
+                if (targetVis == View.VISIBLE && progressBar.progress != newProgress) progressBar.progress = newProgress
             }
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -1592,9 +1572,6 @@ class MainActivity : AppCompatActivity() {
                 runCatching { wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true) }
             }
             runCatching { wv.onPause() }
-            if (tabs.size > 4) {
-                applyTabLifecycleState(currentTab(), pauseInactive = true)
-            }
             updateTabCount()
         }
         if (url != UrlUtils.HOME_URL) tab.webView.loadUrl(url)
@@ -1616,56 +1593,69 @@ class MainActivity : AppCompatActivity() {
         return popupTab
     }
 
-    /** Sugestoes da omnibox: favoritos e historico que contem o texto digitado (ate 6). */
+    /** Sugestoes da omnibox: favoritos, atalhos e historico com pool de views reutilizaveis. */
     private fun refreshOmniboxSuggestions(query: String) {
-        omniboxSuggestions.removeAllViews()
-        val needle = query.trim().lowercase()
+        val needle = query.trim()
         if (needle.isEmpty()) {
+            lastOmniboxQuery = ""
             omniboxSuggestions.visibility = View.GONE
             return
         }
-        val seen = HashSet<String>()
-        val picks = mutableListOf<SavedItem>()
-        val source = runCatching { Store.bookmarks(this) + Store.history(this) }.getOrDefault(emptyList())
-        for (item in source) {
-            if (picks.size >= 6) break
-            val hit = item.url.lowercase().contains(needle) || item.title.lowercase().contains(needle)
-            if (hit && seen.add(item.url)) picks.add(item)
-        }
+        if (needle == lastOmniboxQuery) return
+        lastOmniboxQuery = needle
+        val picks = runCatching { Store.searchSuggestions(this, needle, limit = 6) }.getOrDefault(emptyList())
         if (picks.isEmpty()) {
             omniboxSuggestions.visibility = View.GONE
             return
         }
-        for (item in picks) omniboxSuggestions.addView(suggestionRow(item))
+        ensureSuggestionPool(picks.size)
+        for (i in suggestionHolders.indices) {
+            val holder = suggestionHolders[i]
+            if (i < picks.size) {
+                val item = picks[i]
+                val titleText = item.title.ifBlank { item.url }
+                if (holder.title.text != titleText) holder.title.text = titleText
+                if (holder.url.text != item.url) holder.url.text = item.url
+                holder.targetUrl = item.url
+                holder.root.visibility = View.VISIBLE
+            } else {
+                holder.root.visibility = View.GONE
+            }
+        }
         omniboxSuggestions.visibility = View.VISIBLE
     }
 
-    private fun suggestionRow(item: SavedItem): View {
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(10))
-            setOnClickListener {
-                closeOmnibox()
-                loadInCurrentTab(item.url)
+    private fun ensureSuggestionPool(needed: Int) {
+        while (suggestionHolders.size < needed) {
+            val title = TextView(this).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                textSize = 14f
+                setTextColor(getColor(R.color.text_primary))
             }
+            val url = TextView(this).apply {
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                textSize = 12f
+                setTextColor(getColor(R.color.text_secondary))
+            }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                addView(title)
+                addView(url)
+            }
+            val holder = SuggestionRowHolder(row, title, url)
+            row.setOnClickListener {
+                val target = holder.targetUrl
+                if (target.isNotEmpty()) {
+                    closeOmnibox()
+                    loadInCurrentTab(target)
+                }
+            }
+            suggestionHolders.add(holder)
+            omniboxSuggestions.addView(row)
         }
-        val title = TextView(this).apply {
-            text = item.title.ifBlank { item.url }
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            textSize = 14f
-            setTextColor(getColor(R.color.text_primary))
-        }
-        val url = TextView(this).apply {
-            text = item.url
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-            textSize = 12f
-            setTextColor(getColor(R.color.text_secondary))
-        }
-        row.addView(title)
-        row.addView(url)
-        return row
     }
 
     /** Troca de aba com deslize: a aba atual sai para o lado do gesto e a nova entra pelo lado oposto. */
@@ -1718,11 +1708,13 @@ class MainActivity : AppCompatActivity() {
         } else {
             homeView.visibility = View.GONE
             webContainer.visibility = View.VISIBLE
-            (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
-            webContainer.addView(
-                tab.webView,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-            )
+            if (tab.webView.parent !== webContainer) {
+                (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
+                webContainer.addView(
+                    tab.webView,
+                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                )
+            }
         }
         applyTabLifecycleState(tab, pauseInactive = true)
         showUnifiedBar()
@@ -2566,31 +2558,6 @@ class MainActivity : AppCompatActivity() {
         }
         content.isClickable = true
         content.isFocusable = true
-
-        if (Store.hasClosedTabs(this)) {
-            val sheetRoot = content.findViewById<LinearLayout>(R.id.tabsSheetRoot)
-            val reopenBtn = TextView(this).apply {
-                text = "Reabrir última aba fechada"
-                textSize = 13f
-                setTextColor(Color.parseColor("#E6FFFFFF"))
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(16), dp(10), dp(16), dp(10))
-                val attrs = intArrayOf(android.R.attr.selectableItemBackground)
-                val ta = obtainStyledAttributes(attrs)
-                background = ta.getDrawable(0)
-                ta.recycle()
-                setOnClickListener {
-                    val closed = Store.popLastClosedTab(this@MainActivity)
-                    dialog.dismiss()
-                    if (closed != null) {
-                        createTab(closed.url, incognito = closed.isPrivate, switchTo = true)
-                    } else {
-                        Toast.makeText(this@MainActivity, "Nenhuma aba fechada", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
-            sheetRoot.addView(reopenBtn, 0)
-        }
 
         val list = content.findViewById<RecyclerView>(R.id.tabsList)
         list.layoutManager = LinearLayoutManager(this)
