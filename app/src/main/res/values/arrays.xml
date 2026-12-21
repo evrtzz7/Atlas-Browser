@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string-array name="engine_names">
+        <item>DuckDuckGo</item>
+        <item>Google</item>
+        <item>Bing</item>
+        <item>Brave Search</item>
+        <item>Ecosia</item>
+        <item>Personalizado</item>
+    </string-array>
+    <string-array name="engine_values">
+        <item>duckduckgo</item>
+        <item>google</item>
+        <item>bing</item>
+        <item>brave</item>
+        <item>ecosia</item>
+        <item>custom</item>
+    </string-array>
+    <string-array name="ua_preset_names">
+        <item>Android (Padrão)</item>
+        <item>Desktop Linux (Chrome)</item>
+        <item>iPhone (Safari)</item>
+        <item>Personalizado</item>
+    </string-array>
+    <string-array name="ua_preset_values">
+        <item>android</item>
+        <item>desktop_linux</item>
+        <item>iphone_safari</item>
+        <item>custom</item>
+    </string-array>
+    <string-array name="external_video_player_names">
+        <item>Compartilhamento do sistema</item>
+        <item>Reprodutor integrado</item>
+        <item>Perguntar sempre</item>
+    </string-array>
+    <string-array name="external_video_player_values">
+        <item>system_share</item>
+        <item>internal</item>
+        <item>ask</item>
+    </string-array>
+</resources>

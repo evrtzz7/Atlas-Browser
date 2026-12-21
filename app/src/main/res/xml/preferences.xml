@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+
+    <PreferenceCategory android:key="cat_general" android:title="Geral">
+        <ListPreference
+            android:key="search_engine"
+            android:title="Motor de busca"
+            android:entries="@array/engine_names"
+            android:entryValues="@array/engine_values"
+            android:defaultValue="duckduckgo"
+            app:useSimpleSummaryProvider="true" />
+        <EditTextPreference
+            android:key="custom_search_url"
+            android:title="Busca personalizada"
+            android:summary="Use {q} no lugar da consulta" />
+        <EditTextPreference
+            android:key="home_url"
+            android:title="Página inicial"
+            android:defaultValue="about:home"
+            app:useSimpleSummaryProvider="true" />
+        <Preference
+            android:key="home_shortcuts_offset_dp"
+            android:title="Posição vertical dos atalhos"
+            android:summary="0 dp" />
+        <SwitchPreferenceCompat
+            android:key="gesture_nav"
+            android:title="Gestos na barra"
+            android:summary="Deslizar na barra troca de aba"
+            android:defaultValue="false" />
+        <ListPreference
+            android:key="ua_preset"
+            android:title="Agente de usuário"
+            android:entries="@array/ua_preset_names"
+            android:entryValues="@array/ua_preset_values"
+            android:defaultValue="android"
+            app:useSimpleSummaryProvider="true" />
+            <Preference
+            android:key="customize_context_menu"
+            android:title="Personalizar menu de contexto"
+            android:summary="Escolher itens ao segurar links e imagens" />
+        <Preference
+            android:key="open_gestures_screen"
+            android:title="Gestos"
+            android:summary="Gestos, atalhos, função dos botões" />
+        <Preference
+            android:key="download_location"
+            android:title="Local de download"
+            android:summary="/sdcard/Download" />
+        <Preference
+            android:key="open_downloads_manager"
+            android:title="Gerenciador de downloads"
+            android:summary="Gerenciador integrado" />
+        <ListPreference
+            android:key="external_video_player"
+            android:title="Reprodutor de vídeo externo"
+            android:entries="@array/external_video_player_names"
+            android:entryValues="@array/external_video_player_values"
+            android:defaultValue="system_share"
+            app:useSimpleSummaryProvider="true" />
+</PreferenceCategory>
+
+    <PreferenceCategory android:key="cat_privacy" android:title="Privacidade &amp; Segurança">
+        <SwitchPreferenceCompat
+            android:key="block_ads"
+            android:title="Bloqueio de anúncios"
+            android:summary="Ativado: 0 anúncios bloqueados, 0.0 MB economizados"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="adblock_builtin_enabled"
+            android:title="Ativar filtros integrados"
+            android:summary="Filtros integrados só bloqueiam anúncios comuns"
+            android:defaultValue="true" />
+        <Preference
+            android:key="adblock_custom_filters"
+            android:title="Filtros personalizados"
+            android:summary="Incluindo filtros personalizados e anúncios marcados" />
+        <Preference
+            android:key="manage_filters_privacy"
+            android:title="Filtros assinados"
+            android:summary="Assine as listas de filtros do Adblock Plus" />
+        <Preference
+            android:key="adblock_stats"
+            android:title="Estatísticas de bloqueio"
+            android:summary="Toque para ver anúncios bloqueados e MB economizados" />
+        <SwitchPreferenceCompat
+            android:key="webrtc_block"
+            android:title="Bloquear vazamento WebRTC"
+            android:summary="Protege IP em iframes e páginas"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="dnt_enabled"
+            android:title="Não rastrear (DNT)"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="do_not_sell_data"
+            android:title="Não vender ou compartilhar dados"
+            android:summary="Envia sinal GPC (experimental)"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="prefer_https"
+            android:title="Preferir HTTPS"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="third_party_cookies"
+            android:title="Cookies de terceiros"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="js_enabled"
+            android:title="JavaScript"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="algorithmic_dark"
+            android:title="Modo escuro em sites"
+            android:defaultValue="true" />
+    </PreferenceCategory>
+
+    <PreferenceCategory android:key="cat_advanced" android:title="Avançado">
+        <SwitchPreferenceCompat
+            android:key="show_images"
+            android:title="Mostrar imagens"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="force_zoom"
+            android:title="Ativar zoom forçado"
+            android:summary="Permite pinça mesmo em sites que bloqueiam"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="auto_show_detector"
+            android:title="Mostrar botão do detector automaticamente"
+            android:summary="Exibe atalho discreto quando mídia for detectada"
+            android:defaultValue="true" />
+        <SwitchPreferenceCompat
+            android:key="disable_predictive_back"
+            android:title="Desativar gesto de voltar preditivo"
+            android:summary="Usa comportamento clássico ao voltar"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="web_debug_enabled"
+            android:title="Depuração de página da web"
+            android:summary="Habilita inspeção remota via Chrome DevTools"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="disable_custom_tabs"
+            android:title="Desativar abas personalizadas"
+            android:defaultValue="false" />
+        <SwitchPreferenceCompat
+            android:key="ignore_ssl_warnings"
+            android:title="Ignorar avisos de certificado SSL"
+            android:summary="Use com cautela em redes locais"
+            android:defaultValue="false" />
+        <Preference
+            android:key="manage_filters"
+            android:title="Listas de filtros"
+            android:summary="Assinaturas HTTPS (EasyList / hosts)" />
+        <Preference
+            android:key="manage_scripts"
+            android:title="Scripts de usuário"
+            android:summary="Com quarentena SHA-256 por segurança" />
+        <Preference
+            android:key="export_backup"
+            android:title="Exportar perfil JSON"
+            android:summary="Via seletor de arquivos do sistema" />
+        <Preference
+            android:key="import_backup"
+            android:title="Importar perfil JSON"
+            android:summary="Restaurar cópia de segurança local" />
+    </PreferenceCategory>
+
+</PreferenceScreen>

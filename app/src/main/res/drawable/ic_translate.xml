@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Rounded square frame -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M6.5,4 L17.5,4 C18.88,4 20,5.12 20,6.5 L20,17.5 C20,18.88 18.88,20 17.5,20 L6.5,20 C5.12,20 4,18.88 4,17.5 L4,6.5 C4,5.12 5.12,4 6.5,4 Z"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.65" />
+    <!-- Stylized letter A -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M8.6,16.2 L12,7.8 L15.4,16.2 M9.8,13.6 L14.2,13.6"
+        android:strokeColor="#E6FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.65" />
+</vector>

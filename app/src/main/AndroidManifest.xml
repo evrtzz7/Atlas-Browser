@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.flash"
+        android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Atlas"
+        android:usesCleartextTraffic="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize|layoutDirection"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:supportsPictureInPicture="true"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="http" />
+                <data android:scheme="https" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="@string/settings"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".ToolbarSettingsActivity"
+            android:exported="false"
+            android:label="@string/toolbar_settings_title"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
+            android:name=".MenuCustomizerActivity"
+            android:exported="false"
+            android:label="@string/customize_menu"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
+            android:name=".DataHubActivity"
+            android:exported="false"
+            android:label="@string/data_hub_title"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".ResourceDetectorActivity"
+            android:exported="false"
+            android:label="@string/resource_detector"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".GesturesActivity"
+            android:exported="false"
+            android:label="Gestos"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
+            android:name=".ContextMenuSettingsActivity"
+            android:exported="false"
+            android:label="Personalizar menu de contexto"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
+            android:name=".DownloadsActivity"
+            android:exported="false"
+            android:label="@string/downloads"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".QrScannerActivity"
+            android:exported="false"
+            android:label="Ler código QR"
+            android:parentActivityName=".MainActivity"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.Atlas" />
+    </application>
+</manifest>
