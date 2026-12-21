@@ -449,7 +449,10 @@ object Store {
             if (sanitized.size >= MAX_SHORTCUTS) break
         }
         shortcutsCache = sanitized
-        writeShortcuts(ctx, sanitized)
+        shortcutsDirty = false
+        val appCtx = ctx.applicationContext
+        appContext = appCtx
+        prefs(appCtx).edit().putString(KEY_SHORTCUTS, encodeShortcuts(sanitized)).apply()
     }
 
     @Synchronized

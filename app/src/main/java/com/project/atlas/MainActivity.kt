@@ -1226,7 +1226,7 @@ class MainActivity : AppCompatActivity() {
         if (AppSettings.algorithmicDark(this) && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, true)
         }
-        applyUserAgent(wv, resolveEffectiveDesktopMode(tab, initialSite))
+        applyUserAgent(wv, resolveEffectiveDesktopMode(tab, initialSite), tab.desktopCompactViewport)
 
         if (AppSettings.webrtcBlock(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
@@ -1316,7 +1316,7 @@ class MainActivity : AppCompatActivity() {
                 val resolved = SiteSettingsStore.resolve(this@MainActivity, target)
                 tab.resolvedSiteSettings = resolved
                 view?.settings?.javaScriptCanOpenWindowsAutomatically = resolved.popupsAllowed
-                if (view != null) applyUserAgent(view, resolveEffectiveDesktopMode(tab, resolved))
+                if (view != null) applyUserAgent(view, resolveEffectiveDesktopMode(tab, resolved), tab.desktopCompactViewport)
                 AdBlocker.resetTabCounter(tab.id)
                 NetworkLogStore.clearTab(tab.id)
                 if (tab == currentTab()) updateChrome()
@@ -1897,13 +1897,7 @@ class MainActivity : AppCompatActivity() {
             "downloads" -> showDownloadsDialog()
             "history" -> showHistoryDialog()
             "user_agent" -> showUserAgentDialog()
-            "desktop" -> {
-                val next = !resolveEffectiveDesktopMode(tab)
-                tab.desktopOverride = next
-                applyUserAgent(tab.webView, next)
-                tab.webView.reload()
-                Toast.makeText(this, if (next) "Modo desktop ativado (esta aba)" else "Modo móvel ativado (esta aba)", Toast.LENGTH_SHORT).show()
-            }
+            "desktop" -> showDesktopModeDialog(tab)
             "orientation" -> cycleOrientation()
             "text_size" -> showTextSizeDialog()
             "resources" -> showResourcesDialog()
@@ -1990,11 +1984,56 @@ class MainActivity : AppCompatActivity() {
         resolved: ResolvedSiteSettings = getResolvedSiteSettings(tab)
     ): Boolean = tab.desktopOverride ?: resolved.desktopMode
 
-    private fun applyUserAgent(wv: WebView, desktop: Boolean) {
+    private fun showDesktopModeDialog(tab: BrowserTab) {
+        val isDesktop = resolveEffectiveDesktopMode(tab)
+        val checked = when {
+            !isDesktop -> 0
+            tab.desktopCompactViewport -> 2
+            else -> 1
+        }
+        val options = arrayOf(
+            "Modo celular (padrão)",
+            "Desktop completo (layout grande)",
+            "Desktop compacto (layout de celular)"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Modo de exibição (esta aba)")
+            .setSingleChoiceItems(options, checked) { dialog, which ->
+                when (which) {
+                    0 -> {
+                        tab.desktopOverride = false
+                        tab.desktopCompactViewport = false
+                        applyUserAgent(tab.webView, desktop = false, compactViewport = false)
+                        Toast.makeText(this, "Modo celular ativado", Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        tab.desktopOverride = true
+                        tab.desktopCompactViewport = false
+                        applyUserAgent(tab.webView, desktop = true, compactViewport = false)
+                        Toast.makeText(this, "Desktop completo ativado", Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        tab.desktopOverride = true
+                        tab.desktopCompactViewport = true
+                        applyUserAgent(tab.webView, desktop = true, compactViewport = true)
+                        Toast.makeText(this, "Desktop compacto ativado (UA de PC + layout celular)", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                tab.webView.reload()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun applyUserAgent(wv: WebView, desktop: Boolean, compactViewport: Boolean = false) {
         wv.settings.userAgentString = if (desktop) AppSettings.DESKTOP_UA else {
             val preset = AppSettings.uaPreset(this)
             BrowserTools.resolveUserAgent(preset, AppSettings.customUa(this), WebSettings.getDefaultUserAgent(this))
         }
+        val useWide = !(desktop && compactViewport)
+        wv.settings.useWideViewPort = useWide
+        wv.settings.loadWithOverviewMode = useWide
     }
 
     private fun cycleOrientation() {
@@ -2312,7 +2351,8 @@ class MainActivity : AppCompatActivity() {
                         SiteSettingsStore.update(this, host) { it.copy(desktopMode = nextDesktop) }
                         currentTab()?.let {
                             it.desktopOverride = null
-                            applyUserAgent(it.webView, nextDesktop)
+                            it.desktopCompactViewport = false
+                            applyUserAgent(it.webView, nextDesktop, false)
                         }
                     }
                     3 -> {
@@ -2456,7 +2496,8 @@ class MainActivity : AppCompatActivity() {
                 AppSettings.setUaPreset(this, p)
                 currentTab()?.let {
                     it.desktopOverride = false
-                    applyUserAgent(it.webView, false)
+                    it.desktopCompactViewport = false
+                    applyUserAgent(it.webView, false, false)
                     it.webView.reload()
                 }
             }
@@ -2888,7 +2929,11 @@ class MainActivity : AppCompatActivity() {
                 val from = vh.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from in items.indices && to in items.indices && from != to) {
-                    java.util.Collections.swap(items, from, to)
+                    if (from < to) {
+                        for (i in from until to) java.util.Collections.swap(items, i, i + 1)
+                    } else {
+                        for (i in from downTo to + 1) java.util.Collections.swap(items, i, i - 1)
+                    }
                     mgrAdapter.notifyItemMoved(from, to)
                     return true
                 }
@@ -2899,14 +2944,19 @@ class MainActivity : AppCompatActivity() {
         })
         touchHelper.attachToRecyclerView(grid)
 
-        view.findViewById<View>(R.id.btnShortcutManagerDone)?.setOnClickListener {
-            Store.reorderShortcuts(this, items)
+        var shortcutsSaved = false
+        fun commitOrder() {
+            if (shortcutsSaved) return
+            shortcutsSaved = true
+            Store.reorderShortcuts(this, items.toList())
             refreshSpeedDial()
+        }
+        view.findViewById<View>(R.id.btnShortcutManagerDone)?.setOnClickListener {
+            commitOrder()
             dialog.dismiss()
         }
         dialog.setOnDismissListener {
-            Store.reorderShortcuts(this, items)
-            refreshSpeedDial()
+            commitOrder()
         }
         dialog.show()
     }

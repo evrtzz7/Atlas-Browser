@@ -20,4 +20,5 @@ class BrowserTab(
     @Volatile
     var resolvedSiteSettings: ResolvedSiteSettings? = null
     var desktopOverride: Boolean? = null
+    var desktopCompactViewport: Boolean = false
 }

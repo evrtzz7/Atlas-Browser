@@ -90,8 +90,12 @@ class MenuCustomizerActivity : AppCompatActivity() {
             ): Boolean {
                 val from = vh.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
-                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
-                Collections.swap(activeList, from, to)
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION || from == to) return false
+                if (from < to) {
+                    for (i in from until to) Collections.swap(activeList, i, i + 1)
+                } else {
+                    for (i in from downTo to + 1) Collections.swap(activeList, i, i - 1)
+                }
                 activeAdapter.notifyItemMoved(from, to)
                 rv.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 return true
