@@ -354,10 +354,8 @@ class MainActivity : AppCompatActivity() {
         setupFindBar()
         setupBackNavigation()
 
-        val initialUrl = intent?.dataString
-        if (!initialUrl.isNullOrBlank()) {
-            createTab(initialUrl, incognito = false, switchTo = true)
-        } else {
+        val openedFromIntent = handleIncomingIntent(intent)
+        if (!openedFromIntent) {
             createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
         }
 
@@ -374,12 +372,60 @@ class MainActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val url = intent.dataString
-        if (!url.isNullOrBlank()) createTab(url, incognito = false, switchTo = true)
+        setIntent(intent)
+        handleIncomingIntent(intent)
         if (intent.getBooleanExtra(EXTRA_OPEN_APPEARANCE_EDITOR, false)) {
             loadInCurrentTab(UrlUtils.HOME_URL)
             openAppearanceEditor()
         }
+    }
+
+    private fun handleIncomingIntent(incoming: Intent?): Boolean {
+        val data = incoming?.data ?: return false
+        val scheme = data.scheme?.lowercase(Locale.ROOT).orEmpty()
+        if (scheme == "atlas") {
+            return when (data.host?.lowercase(Locale.ROOT)) {
+                "open" -> {
+                    val safeUrl = safeDeepLinkUrl(data.getQueryParameter("url")) ?: return false
+                    createTab(safeUrl, incognito = false, switchTo = true)
+                    true
+                }
+                "incognito" -> {
+                    val raw = data.getQueryParameter("url")
+                    val target = if (raw.isNullOrBlank()) UrlUtils.HOME_URL
+                    else safeDeepLinkUrl(raw) ?: return false
+                    createTab(target, incognito = true, switchTo = true)
+                    true
+                }
+                "search" -> {
+                    val query = data.getQueryParameter("q")?.trim().orEmpty()
+                    if (query.isEmpty()) return false
+                    val searchUrl = UrlUtils.searchUrl(
+                        AppSettings.searchEngine(this),
+                        query,
+                        AppSettings.customSearchUrl(this)
+                    )
+                    createTab(searchUrl, incognito = false, switchTo = true)
+                    true
+                }
+                else -> false
+            }
+        }
+        val safeUrl = safeDeepLinkUrl(incoming.dataString) ?: return false
+        createTab(safeUrl, incognito = false, switchTo = true)
+        return true
+    }
+
+    private fun safeDeepLinkUrl(raw: String?): String? {
+        val text = raw?.trim().orEmpty()
+        if (text.isEmpty() || UrlUtils.isBlockedScheme(text)) return null
+        val lower = text.lowercase(Locale.ROOT)
+        if (lower.startsWith("file:") || lower.startsWith("content:") ||
+            lower.startsWith("data:") || lower.startsWith("intent:") ||
+            lower.startsWith("atlas:")
+        ) return null
+        if (UrlUtils.isHttpUrl(text)) return text
+        return UrlUtils.normalizeShortcutUrl(text)
     }
 
     override fun onResume() {
@@ -1175,7 +1221,9 @@ class MainActivity : AppCompatActivity() {
     private fun applyTabLifecycleState(activeTab: BrowserTab?, pauseInactive: Boolean) {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         val hasVideoFullscreen = customView != null
-        tabs.forEach { t ->
+        val shouldTrimOldBackground = tabs.size > 4 && !inPip && !hasVideoFullscreen
+        val activeIdx = activeTab?.let { target -> tabs.indexOfFirst { it === target } } ?: currentIndex
+        tabs.forEachIndexed { idx, t ->
             val isActive = (t === activeTab)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 runCatching {
@@ -1192,6 +1240,9 @@ class MainActivity : AppCompatActivity() {
                 }
             } else if (pauseInactive && !inPip && !hasVideoFullscreen) {
                 runCatching { t.webView.onPause() }
+                if (shouldTrimOldBackground && kotlin.math.abs(idx - activeIdx) > 1) {
+                    runCatching { t.webView.clearCache(false) }
+                }
             }
         }
     }
@@ -1226,7 +1277,7 @@ class MainActivity : AppCompatActivity() {
         if (AppSettings.algorithmicDark(this) && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             WebSettingsCompat.setAlgorithmicDarkeningAllowed(s, true)
         }
-        applyUserAgent(wv, resolveEffectiveDesktopMode(tab, initialSite), tab.desktopCompactViewport)
+        applyUserAgent(wv, resolveEffectiveDesktopMode(tab, initialSite))
 
         if (AppSettings.webrtcBlock(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
@@ -1316,7 +1367,7 @@ class MainActivity : AppCompatActivity() {
                 val resolved = SiteSettingsStore.resolve(this@MainActivity, target)
                 tab.resolvedSiteSettings = resolved
                 view?.settings?.javaScriptCanOpenWindowsAutomatically = resolved.popupsAllowed
-                if (view != null) applyUserAgent(view, resolveEffectiveDesktopMode(tab, resolved), tab.desktopCompactViewport)
+                if (view != null) applyUserAgent(view, resolveEffectiveDesktopMode(tab, resolved))
                 AdBlocker.resetTabCounter(tab.id)
                 NetworkLogStore.clearTab(tab.id)
                 if (tab == currentTab()) updateChrome()
@@ -1541,6 +1592,9 @@ class MainActivity : AppCompatActivity() {
                 runCatching { wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true) }
             }
             runCatching { wv.onPause() }
+            if (tabs.size > 4) {
+                applyTabLifecycleState(currentTab(), pauseInactive = true)
+            }
             updateTabCount()
         }
         if (url != UrlUtils.HOME_URL) tab.webView.loadUrl(url)
@@ -1897,7 +1951,13 @@ class MainActivity : AppCompatActivity() {
             "downloads" -> showDownloadsDialog()
             "history" -> showHistoryDialog()
             "user_agent" -> showUserAgentDialog()
-            "desktop" -> showDesktopModeDialog(tab)
+            "desktop" -> {
+                val next = !resolveEffectiveDesktopMode(tab)
+                tab.desktopOverride = next
+                applyUserAgent(tab.webView, next)
+                tab.webView.reload()
+                Toast.makeText(this, if (next) "Modo desktop ativado" else "Modo celular ativado", Toast.LENGTH_SHORT).show()
+            }
             "orientation" -> cycleOrientation()
             "text_size" -> showTextSizeDialog()
             "resources" -> showResourcesDialog()
@@ -1984,56 +2044,13 @@ class MainActivity : AppCompatActivity() {
         resolved: ResolvedSiteSettings = getResolvedSiteSettings(tab)
     ): Boolean = tab.desktopOverride ?: resolved.desktopMode
 
-    private fun showDesktopModeDialog(tab: BrowserTab) {
-        val isDesktop = resolveEffectiveDesktopMode(tab)
-        val checked = when {
-            !isDesktop -> 0
-            tab.desktopCompactViewport -> 2
-            else -> 1
-        }
-        val options = arrayOf(
-            "Modo celular (padrão)",
-            "Desktop completo (layout grande)",
-            "Desktop compacto (layout de celular)"
-        )
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Modo de exibição (esta aba)")
-            .setSingleChoiceItems(options, checked) { dialog, which ->
-                when (which) {
-                    0 -> {
-                        tab.desktopOverride = false
-                        tab.desktopCompactViewport = false
-                        applyUserAgent(tab.webView, desktop = false, compactViewport = false)
-                        Toast.makeText(this, "Modo celular ativado", Toast.LENGTH_SHORT).show()
-                    }
-                    1 -> {
-                        tab.desktopOverride = true
-                        tab.desktopCompactViewport = false
-                        applyUserAgent(tab.webView, desktop = true, compactViewport = false)
-                        Toast.makeText(this, "Desktop completo ativado", Toast.LENGTH_SHORT).show()
-                    }
-                    2 -> {
-                        tab.desktopOverride = true
-                        tab.desktopCompactViewport = true
-                        applyUserAgent(tab.webView, desktop = true, compactViewport = true)
-                        Toast.makeText(this, "Desktop compacto ativado (UA de PC + layout celular)", Toast.LENGTH_SHORT).show()
-                    }
-                }
-                tab.webView.reload()
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
-    }
-
-    private fun applyUserAgent(wv: WebView, desktop: Boolean, compactViewport: Boolean = false) {
+    private fun applyUserAgent(wv: WebView, desktop: Boolean) {
         wv.settings.userAgentString = if (desktop) AppSettings.DESKTOP_UA else {
             val preset = AppSettings.uaPreset(this)
             BrowserTools.resolveUserAgent(preset, AppSettings.customUa(this), WebSettings.getDefaultUserAgent(this))
         }
-        val useWide = !(desktop && compactViewport)
-        wv.settings.useWideViewPort = useWide
-        wv.settings.loadWithOverviewMode = useWide
+        wv.settings.useWideViewPort = true
+        wv.settings.loadWithOverviewMode = true
     }
 
     private fun cycleOrientation() {
@@ -2351,8 +2368,7 @@ class MainActivity : AppCompatActivity() {
                         SiteSettingsStore.update(this, host) { it.copy(desktopMode = nextDesktop) }
                         currentTab()?.let {
                             it.desktopOverride = null
-                            it.desktopCompactViewport = false
-                            applyUserAgent(it.webView, nextDesktop, false)
+                            applyUserAgent(it.webView, nextDesktop)
                         }
                     }
                     3 -> {
@@ -2496,8 +2512,7 @@ class MainActivity : AppCompatActivity() {
                 AppSettings.setUaPreset(this, p)
                 currentTab()?.let {
                     it.desktopOverride = false
-                    it.desktopCompactViewport = false
-                    applyUserAgent(it.webView, false, false)
+                    applyUserAgent(it.webView, false)
                     it.webView.reload()
                 }
             }
@@ -2551,6 +2566,31 @@ class MainActivity : AppCompatActivity() {
         }
         content.isClickable = true
         content.isFocusable = true
+
+        if (Store.hasClosedTabs(this)) {
+            val sheetRoot = content.findViewById<LinearLayout>(R.id.tabsSheetRoot)
+            val reopenBtn = TextView(this).apply {
+                text = "Reabrir última aba fechada"
+                textSize = 13f
+                setTextColor(Color.parseColor("#E6FFFFFF"))
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                val attrs = intArrayOf(android.R.attr.selectableItemBackground)
+                val ta = obtainStyledAttributes(attrs)
+                background = ta.getDrawable(0)
+                ta.recycle()
+                setOnClickListener {
+                    val closed = Store.popLastClosedTab(this@MainActivity)
+                    dialog.dismiss()
+                    if (closed != null) {
+                        createTab(closed.url, incognito = closed.isPrivate, switchTo = true)
+                    } else {
+                        Toast.makeText(this@MainActivity, "Nenhuma aba fechada", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            sheetRoot.addView(reopenBtn, 0)
+        }
 
         val list = content.findViewById<RecyclerView>(R.id.tabsList)
         list.layoutManager = LinearLayoutManager(this)
