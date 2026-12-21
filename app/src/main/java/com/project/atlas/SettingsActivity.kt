@@ -22,16 +22,15 @@ import androidx.preference.PreferenceFragmentCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.project.atlas.adblock.AdBlocker
-import com.project.atlas.adblock.FilterSubscriptionManager
 import com.project.atlas.core.DataCleaner
 import com.project.atlas.core.MenuLayoutStore
 import com.project.atlas.core.SettingsSearchIndex
 import com.project.atlas.data.AppSettings
 import com.project.atlas.data.BackupManager
-import com.project.atlas.data.UserScript
-import com.project.atlas.data.UserScriptStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.concurrent.thread
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -83,6 +82,21 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_settings_hub)
+
+        val rootView = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        if (rootView != null) {
+            val initL = rootView.paddingLeft
+            val initT = rootView.paddingTop
+            val initR = rootView.paddingRight
+            val initB = rootView.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                v.setPadding(initL + bars.left, initT + bars.top, initR + bars.right, initB + bars.bottom)
+                insets
+            }
+        }
 
         hubBody = findViewById(R.id.settingsHubBody)
         fragmentContainer = findViewById(R.id.settingsFragmentContainer)
@@ -148,7 +162,7 @@ class SettingsActivity : AppCompatActivity() {
             HubRow(R.drawable.ic_storage, getString(R.string.data_storage), "Limpar dados, sair, backup JSON") {
                 showDataStorageChooser()
             },
-            HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Scripts, filtros, imagens") {
+            HubRow(R.drawable.ic_settings, getString(R.string.advanced), "Imagens, zoom, backup") {
                 showPrefs(getString(R.string.advanced), "cat_advanced")
             },
             HubRow(R.drawable.ic_info, getString(R.string.about), "Atlas Browser ${BuildConfig.VERSION_NAME}") {
@@ -236,7 +250,7 @@ class SettingsActivity : AppCompatActivity() {
     private fun showAbout() {
         MaterialAlertDialogBuilder(this)
             .setTitle("Atlas Browser ${BuildConfig.VERSION_NAME}")
-            .setMessage("Navegador Android leve e personalizável baseado em WebView.\n\nVersão ${BuildConfig.VERSION_NAME}\n\n• Barra inferior e barra de status limpas no estilo Via\n• Menu 5×2 flutuante e personalizável com ícones minimalistas\n• Painel flutuante de abas com menu de toque longo\n• Gestos de borda (Voltar/Avançar) e arrastar para baixo para pesquisar\n• Gerenciador de downloads, leitor de QR Code e detector de mídia\n• Bloqueador de anúncios, scripts de usuário, modo leitor e limpeza granular de dados")
+            .setMessage("Navegador Android leve e personalizável baseado em WebView.\n\nVersão ${BuildConfig.VERSION_NAME}\n\n• Barra inferior e barra de status limpas no estilo Via\n• Menu 5×2 flutuante e personalizável com ícones minimalistas\n• Painel flutuante de abas com menu de toque longo\n• Gestos de borda (Voltar/Avançar) e arrastar para baixo para pesquisar\n• Gerenciador de downloads, leitor de QR Code e detector de mídia\n• Bloqueador de anúncios, modo leitor e limpeza granular de dados")
             .setPositiveButton(R.string.ok, null)
             .show()
     }
@@ -380,14 +394,7 @@ class SettingsActivity : AppCompatActivity() {
                 val enabled = newValue as? Boolean ?: true
                 AppSettings.setAdblockBuiltinEnabled(requireContext(), enabled)
                 AdBlocker.syncFromPrefs(requireContext())
-                FilterSubscriptionManager.loadCachedAsync(requireContext())
                 true
-            }
-            findPreference<Preference>("adblock_custom_filters")?.setOnPreferenceClickListener {
-                showCustomFiltersDialog(); true
-            }
-            findPreference<Preference>("manage_filters_privacy")?.setOnPreferenceClickListener {
-                showFiltersDialog(); true
             }
             findPreference<Preference>("adblock_stats")?.setOnPreferenceClickListener {
                 showAdblockStatsDialog(); true
@@ -396,12 +403,6 @@ class SettingsActivity : AppCompatActivity() {
                 val count = AdBlocker.totalBlockedCount(requireContext())
                 val mb = String.format(java.util.Locale.US, "%.1f", AdBlocker.estimatedSavedMb(requireContext()))
                 pref.summary = "$count anúncios bloqueados, $mb MB economizados"
-            }
-            findPreference<Preference>("manage_filters")?.setOnPreferenceClickListener {
-                showFiltersDialog(); true
-            }
-            findPreference<Preference>("manage_scripts")?.setOnPreferenceClickListener {
-                showScriptsDialog(); true
             }
             findPreference<Preference>("export_backup")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchExport(); true
@@ -430,170 +431,6 @@ class SettingsActivity : AppCompatActivity() {
                     Toast.makeText(ctx, "Estatísticas zeradas", Toast.LENGTH_SHORT).show()
                 }
                 .setPositiveButton(R.string.ok, null)
-                .show()
-        }
-
-        private fun showCustomFiltersDialog() {
-            val ctx = requireContext()
-            val input = EditText(ctx).apply {
-                hint = "Um filtro por linha."
-                minLines = 6
-                gravity = android.view.Gravity.TOP or android.view.Gravity.START
-                setText(AppSettings.adblockCustomFilters(ctx))
-            }
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("Filtros personalizados")
-                .setView(input)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton("SALVAR") { _, _ ->
-                    AppSettings.setAdblockCustomFilters(ctx, input.text?.toString().orEmpty())
-                    FilterSubscriptionManager.loadCachedAsync(ctx)
-                    Toast.makeText(ctx, "Filtros personalizados salvos", Toast.LENGTH_SHORT).show()
-                }
-                .show()
-        }
-
-        private fun showFiltersDialog() {
-            val ctx = requireContext()
-            val subs = FilterSubscriptionManager.listSubscriptions(ctx)
-            val intervalLabel = when (AppSettings.adblockSubUpdateInterval(ctx)) {
-                "daily" -> "Diariamente"
-                "weekly" -> "Semanalmente"
-                "monthly" -> "Mensalmente"
-                else -> "Nunca"
-            }
-            val items = mutableListOf(
-                "+ Adicionar filtro assinado",
-                "ATUALIZAR",
-                "Intervalo de atualização: $intervalLabel"
-            )
-            subs.forEach {
-                val status = if (it.lastUpdatedMs == 0L) "1 filtro não foi atualizado" else "${it.ruleCount} regras"
-                items.add("${if (it.enabled) "●" else "○"} ${it.name} — $status")
-            }
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("Filtros assinados")
-                .setItems(items.toTypedArray()) { _, which ->
-                    when (which) {
-                        0 -> {
-                            val input = EditText(ctx).apply {
-                                hint = "https://"
-                                setText("https://")
-                                setSelection(text.length)
-                            }
-                            MaterialAlertDialogBuilder(ctx)
-                                .setTitle("Adicionar filtro assinado")
-                                .setView(input)
-                                .setNegativeButton(R.string.cancel, null)
-                                .setPositiveButton(R.string.ok) { _, _ ->
-                                    val url = input.text?.toString()?.trim().orEmpty()
-                                    if (url.startsWith("https://") && url.length > 8) {
-                                        FilterSubscriptionManager.addCustom(ctx, url.substringAfterLast('/').ifBlank { "Lista" }, url)
-                                        Toast.makeText(ctx, "Filtro assinado adicionado", Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                                .show()
-                        }
-                        1 -> thread {
-                            FilterSubscriptionManager.updateAllEnabled(ctx) { res ->
-                                AdBlocker.syncFromPrefs(ctx)
-                                activity?.runOnUiThread {
-                                    Toast.makeText(ctx, "Atualizado: ${res.totalRulesLoaded} regras (${res.succeeded} ok)", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                        2 -> {
-                            val keys = arrayOf("never", "daily", "weekly", "monthly")
-                            val labels = arrayOf("Nunca", "Diariamente", "Semanalmente", "Mensalmente")
-                            val currentIdx = keys.indexOf(AppSettings.adblockSubUpdateInterval(ctx)).coerceAtLeast(0)
-                            MaterialAlertDialogBuilder(ctx)
-                                .setTitle("Intervalo de atualização")
-                                .setSingleChoiceItems(labels, currentIdx) { dlg, idx ->
-                                    AppSettings.setAdblockSubUpdateInterval(ctx, keys[idx])
-                                    dlg.dismiss()
-                                }
-                                .setNegativeButton(R.string.cancel, null)
-                                .show()
-                        }
-                        else -> {
-                            val sub = subs[which - 3]
-                            FilterSubscriptionManager.setEnabled(ctx, sub.id, !sub.enabled)
-                            AdBlocker.syncFromPrefs(ctx)
-                        }
-                    }
-                }
-                .show()
-        }
-
-        private fun showScriptsDialog() {
-            val ctx = requireContext()
-            val scripts = UserScriptStore.list(ctx)
-            val items = mutableListOf("+ Novo script")
-            scripts.forEach { s ->
-                val state = when {
-                    s.quarantined -> "[QUARENTENA]"
-                    s.enabled -> "[ATIVO]"
-                    else -> "[INATIVO]"
-                }
-                items.add("$state ${s.name} (${s.matchPattern})")
-            }
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("Scripts de usuário")
-                .setItems(items.toTypedArray()) { _, which ->
-                    if (which == 0) {
-                        showAddScriptDialog()
-                    } else {
-                        val s = scripts[which - 1]
-                        if (s.quarantined) {
-                            MaterialAlertDialogBuilder(ctx)
-                                .setTitle("Aprovar script em quarentena?")
-                                .setMessage("Nome: ${s.name}\nEscopo: ${s.matchPattern}\nSHA-256: ${s.sha256}\n\nApenas aprove se confiar no código.")
-                                .setNegativeButton("Excluir") { _, _ -> UserScriptStore.delete(ctx, s.id) }
-                                .setPositiveButton("Aprovar") { _, _ -> UserScriptStore.approve(ctx, s.id) }
-                                .show()
-                        } else {
-                            UserScriptStore.toggle(ctx, s.id, !s.enabled)
-                        }
-                    }
-                }
-                .show()
-        }
-
-        private fun showAddScriptDialog() {
-            val ctx = requireContext()
-            val box = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(48, 24, 48, 12)
-            }
-            val nameIn = EditText(ctx).apply { hint = "Nome do script" }
-            val matchIn = EditText(ctx).apply { hint = "Domínio (ex.: exemplo.com)" }
-            val codeIn = EditText(ctx).apply { hint = "Código JavaScript"; minLines = 4 }
-            box.addView(nameIn); box.addView(matchIn); box.addView(codeIn)
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle("Adicionar script de usuário")
-                .setView(box)
-                .setNegativeButton(R.string.cancel, null)
-                .setPositiveButton("Salvar") { _, _ ->
-                    val pat = matchIn.text?.toString()?.trim().orEmpty().ifBlank { "*" }
-                    val code = codeIn.text?.toString().orEmpty()
-                    if (code.isBlank()) return@setPositiveButton
-                    val broad = UserScriptStore.isBroadPattern(pat)
-                    UserScriptStore.save(
-                        ctx,
-                        UserScript(
-                            name = nameIn.text?.toString()?.trim().orEmpty().ifBlank { "Script" },
-                            matchPattern = pat,
-                            code = code,
-                            enabled = !broad,
-                            quarantined = broad
-                        )
-                    )
-                    Toast.makeText(
-                        ctx,
-                        if (broad) "Salvo em quarentena (padrão amplo)" else "Script salvo",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
                 .show()
         }
 

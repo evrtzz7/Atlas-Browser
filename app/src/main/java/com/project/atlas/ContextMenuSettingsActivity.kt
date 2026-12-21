@@ -13,6 +13,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.project.atlas.core.ContextMenuItemSpec
 import com.project.atlas.core.ContextMenuStore
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * Tela "Customize context menu" (Via 7.6.1 — print 65612.jpg).
@@ -27,6 +29,21 @@ class ContextMenuSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_context_menu_settings)
+
+        val rootView = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        if (rootView != null) {
+            val initL = rootView.paddingLeft
+            val initT = rootView.paddingTop
+            val initR = rootView.paddingRight
+            val initB = rootView.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                v.setPadding(initL + bars.left, initT + bars.top, initR + bars.right, initB + bars.bottom)
+                insets
+            }
+        }
 
         findViewById<ImageButton>(R.id.btnBackContextMenu).setOnClickListener {
             finish()

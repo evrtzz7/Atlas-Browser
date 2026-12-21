@@ -72,14 +72,6 @@
             android:summary="Filtros integrados só bloqueiam anúncios comuns"
             android:defaultValue="true" />
         <Preference
-            android:key="adblock_custom_filters"
-            android:title="Filtros personalizados"
-            android:summary="Incluindo filtros personalizados e anúncios marcados" />
-        <Preference
-            android:key="manage_filters_privacy"
-            android:title="Filtros assinados"
-            android:summary="Assine as listas de filtros do Adblock Plus" />
-        <Preference
             android:key="adblock_stats"
             android:title="Estatísticas de bloqueio"
             android:summary="Toque para ver anúncios bloqueados e MB economizados" />
@@ -149,14 +141,6 @@
             android:title="Ignorar avisos de certificado SSL"
             android:summary="Use com cautela em redes locais"
             android:defaultValue="false" />
-        <Preference
-            android:key="manage_filters"
-            android:title="Listas de filtros"
-            android:summary="Assinaturas HTTPS (EasyList / hosts)" />
-        <Preference
-            android:key="manage_scripts"
-            android:title="Scripts de usuário"
-            android:summary="Com quarentena SHA-256 por segurança" />
         <Preference
             android:key="export_backup"
             android:title="Exportar perfil JSON"

@@ -86,7 +86,6 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.project.atlas.adblock.AdBlocker
-import com.project.atlas.adblock.FilterSubscriptionManager
 import com.project.atlas.core.ActionRegistry
 import com.project.atlas.core.AtlasDownloader
 import com.project.atlas.core.BrowserTab
@@ -116,12 +115,12 @@ import com.project.atlas.data.ResolvedSiteSettings
 import com.project.atlas.data.ShortcutItem
 import com.project.atlas.data.SiteSettingsStore
 import com.project.atlas.data.Store
-import com.project.atlas.data.UserScriptStore
 import com.project.atlas.ui.MonogramDrawable
 import com.project.atlas.ui.WallpaperManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
@@ -238,7 +237,14 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val url = result.data?.getStringExtra(DataHubActivity.EXTRA_OPEN_URL)
-        if (!url.isNullOrBlank()) loadInCurrentTab(url)
+        if (!url.isNullOrBlank()) {
+            val openInNewTab = result.data?.getBooleanExtra(DataHubActivity.EXTRA_OPEN_IN_NEW_TAB, false) == true
+            if (openInNewTab) {
+                createTab(url, incognito = false, switchTo = true)
+            } else {
+                loadInCurrentTab(url)
+            }
+        }
     }
 
     private val appearanceWallpaperPicker = registerForActivityResult(
@@ -254,9 +260,81 @@ class MainActivity : AppCompatActivity() {
     private val fileChooserLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
-        val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
-        fileUploadCallback?.onReceiveValue(uris)
+        val callback = fileUploadCallback ?: return@registerForActivityResult
         fileUploadCallback = null
+        val uris: Array<Uri>? = try {
+            if (result.resultCode == RESULT_OK) {
+                extractSelectedUris(result.data)
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+        runCatching { callback.onReceiveValue(uris) }
+    }
+
+    private fun extractSelectedUris(data: Intent?): Array<Uri>? {
+        if (data == null) return null
+        val collected = LinkedHashSet<Uri>()
+        data.clipData?.let { clip ->
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i)?.uri?.let { collected.add(it) }
+            }
+        }
+        data.data?.let { collected.add(it) }
+        if (collected.isEmpty()) {
+            data.dataString?.takeIf { it.isNotBlank() }?.let { raw ->
+                runCatching { Uri.parse(raw) }.getOrNull()?.let { collected.add(it) }
+            }
+        }
+        return if (collected.isEmpty()) null else collected.toTypedArray()
+    }
+
+    private fun resolveAcceptMimeTypes(acceptTypes: Array<String>?): List<String> {
+        if (acceptTypes.isNullOrEmpty()) return listOf("*/*")
+        val mimeMap = MimeTypeMap.getSingleton()
+        val resolved = LinkedHashSet<String>()
+        for (rawEntry in acceptTypes) {
+            for (token in rawEntry.split(",")) {
+                val cleaned = token.trim().lowercase(Locale.ROOT)
+                if (cleaned.isEmpty()) continue
+                when {
+                    cleaned == "*/*" -> return listOf("*/*")
+                    cleaned.startsWith(".") -> {
+                        val ext = cleaned.removePrefix(".")
+                        mimeMap.getMimeTypeFromExtension(ext)?.let { resolved.add(it) }
+                    }
+                    cleaned.contains("/") -> resolved.add(cleaned)
+                    else -> {
+                        mimeMap.getMimeTypeFromExtension(cleaned)?.let { resolved.add(it) }
+                    }
+                }
+            }
+        }
+        return if (resolved.isEmpty()) listOf("*/*") else resolved.toList()
+    }
+
+    private fun buildFileChooserIntent(params: WebChromeClient.FileChooserParams?): Intent {
+        val mimeTypes = resolveAcceptMimeTypes(params?.acceptTypes)
+        val allowMultiple = params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        val contentIntent = Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (mimeTypes.size == 1) {
+                type = mimeTypes[0]
+            } else {
+                type = "*/*"
+                putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+            }
+            if (allowMultiple) {
+                putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            }
+        }
+        val title = params?.title?.takeIf { !it.isNullOrBlank() } ?: "Selecionar arquivo"
+        return Intent.createChooser(contentIntent, title).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -291,7 +369,6 @@ class MainActivity : AppCompatActivity() {
             if (pendingMask != 0) {
                 DataCleaner.applyNow(this, pendingMask, null)
             }
-            FilterSubscriptionManager.autoUpdateIfStale(applicationContext)
         }
     }
 
@@ -511,6 +588,10 @@ class MainActivity : AppCompatActivity() {
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
         ttsController.shutdown()
+        fileUploadCallback?.let { cb ->
+            fileUploadCallback = null
+            runCatching { cb.onReceiveValue(null) }
+        }
         tabs.forEach { tab ->
             runCatching {
                 tab.webView.stopLoading()
@@ -1133,7 +1214,7 @@ class MainActivity : AppCompatActivity() {
         s.loadsImagesAutomatically = AppSettings.showImages(this)
         s.mediaPlaybackRequiresUserGesture = false
         s.allowFileAccess = false
-        s.allowContentAccess = false
+        s.allowContentAccess = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             s.offscreenPreRaster = true
@@ -1259,9 +1340,6 @@ class MainActivity : AppCompatActivity() {
                 if (resolved.cosmeticRules.isNotEmpty() && view != null) {
                     view.evaluateJavascript(PrivacyScripts.cosmeticCssJs(resolved.cosmeticRules), null)
                 }
-                if (view != null) {
-                    UserScriptStore.injectMatching(this@MainActivity, view, target, resolved.jsEnabled)
-                }
                 if (AppSettings.colorMode(this@MainActivity) && view != null && tab == currentTab()) {
                     view.evaluateJavascript(PrivacyScripts.THEME_COLOR_JS) { raw ->
                         val hex = raw?.trim()?.trim('"').orEmpty()
@@ -1310,13 +1388,21 @@ class MainActivity : AppCompatActivity() {
                 callback: ValueCallback<Array<Uri>>?,
                 params: FileChooserParams?
             ): Boolean {
-                fileUploadCallback?.onReceiveValue(null)
+                fileUploadCallback?.let { previous ->
+                    fileUploadCallback = null
+                    runCatching { previous.onReceiveValue(null) }
+                }
+                if (callback == null) return false
                 fileUploadCallback = callback
-                val intent = runCatching { params?.createIntent() }.getOrNull() ?: return false
-                return runCatching {
-                    fileChooserLauncher.launch(intent)
+                val chooserIntent = buildFileChooserIntent(params)
+                return try {
+                    fileChooserLauncher.launch(chooserIntent)
                     true
-                }.getOrDefault(false)
+                } catch (_: Throwable) {
+                    fileUploadCallback = null
+                    runCatching { callback.onReceiveValue(null) }
+                    false
+                }
             }
 
             override fun onGeolocationPermissionsShowPrompt(origin: String?, callback: GeolocationPermissions.Callback?) {

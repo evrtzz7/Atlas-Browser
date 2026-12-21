@@ -11,6 +11,9 @@ import androidx.appcompat.widget.SwitchCompat
 import com.project.atlas.data.AppSettings
 import com.project.atlas.ui.ToolbarPreviewView
 import com.project.atlas.ui.WallpaperManager
+import android.view.ViewGroup
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class ToolbarSettingsActivity : AppCompatActivity() {
 
@@ -44,6 +47,21 @@ class ToolbarSettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_toolbar_settings)
+
+        val rootView = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        if (rootView != null) {
+            val initL = rootView.paddingLeft
+            val initT = rootView.paddingTop
+            val initR = rootView.paddingRight
+            val initB = rootView.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                v.setPadding(initL + bars.left, initT + bars.top, initR + bars.right, initB + bars.bottom)
+                insets
+            }
+        }
 
         preview = findViewById(R.id.toolbarPreview)
         btnPosDefault = findViewById(R.id.btnPosDefault)

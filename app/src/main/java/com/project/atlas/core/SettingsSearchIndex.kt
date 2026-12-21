@@ -25,7 +25,7 @@ object SettingsSearchIndex {
         SettingSearchEntry("menu", "Personalizar menu", "Aparência", "menu 5x2 arrastar ordem atalhos", "open_menu"),
         SettingSearchEntry("wallpaper", "Papel de parede da página inicial", "Aparência", "fundo foto imagem tema wallpaper papel de parede", "open_toolbar"),
         SettingSearchEntry("dark", "Modo escuro em sites", "Privacidade", "noturno oled amoled tema", "cat_privacy"),
-        SettingSearchEntry("adblock", "Bloqueio de anúncios", "Privacidade", "adblock propaganda filtro easylist", "cat_privacy"),
+        SettingSearchEntry("adblock", "Bloqueio de anúncios", "Privacidade", "adblock propaganda", "cat_privacy"),
         SettingSearchEntry("webrtc", "Bloquear vazamento WebRTC", "Privacidade", "ip vazamento iframe seguranca", "cat_privacy"),
         SettingSearchEntry("dnt", "Não rastrear (DNT)", "Privacidade", "rastreador privacy", "cat_privacy"),
         SettingSearchEntry("https", "Preferir HTTPS", "Privacidade", "seguro ssl tls", "cat_privacy"),
@@ -33,8 +33,6 @@ object SettingsSearchIndex {
         SettingSearchEntry("clear_now", "Limpar dados", "Dados & Armazenamento", "cache historico cookies apagar formulario", "open_clear_now"),
         SettingSearchEntry("clear_exit", "Limpar dados ao sair", "Dados & Armazenamento", "fechar sair apagar automatico", "open_clear_exit"),
         SettingSearchEntry("backup", "Exportar / Importar perfil JSON", "Dados & Armazenamento", "backup restaurar saf", "cat_advanced"),
-        SettingSearchEntry("filters", "Listas de filtros", "Avançado", "easylist hosts assinatura", "cat_advanced"),
-        SettingSearchEntry("scripts", "Scripts de usuário", "Avançado", "javascript extensao userscripts quarentena sha256", "cat_advanced"),
         SettingSearchEntry("images", "Mostrar imagens", "Avançado", "economia dados carregar fotos", "cat_advanced"),
         SettingSearchEntry("about", "Sobre o Atlas Browser", "Sobre", "versao creditos", "open_about")
     )

@@ -13,6 +13,7 @@ import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import com.project.atlas.data.DownloadRecord
 import com.project.atlas.data.DownloadStatus
 import com.project.atlas.data.DownloadStore
@@ -909,7 +910,11 @@ object AtlasDownloader {
             val outFile = uniqueFile(dir, filename)
             FinalOutput(
                 stream = FileOutputStream(outFile),
-                uri = Uri.fromFile(outFile),
+                uri = FileProvider.getUriForFile(
+                    appCtx,
+                    "${appCtx.packageName}.fileprovider",
+                    outFile
+                ),
                 mediaUri = null,
                 legacyFile = outFile
             )

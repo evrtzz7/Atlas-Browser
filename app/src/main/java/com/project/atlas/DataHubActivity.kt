@@ -1,26 +1,37 @@
 package com.project.atlas
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.project.atlas.core.UrlUtils
 import com.project.atlas.data.Store
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 
 class DataHubActivity : AppCompatActivity() {
@@ -28,9 +39,18 @@ class DataHubActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_INITIAL_TAB = "initial_tab"
         const val EXTRA_OPEN_URL = "open_url"
+        const val EXTRA_OPEN_IN_NEW_TAB = "open_in_new_tab"
         const val TAB_BOOKMARKS = 0
         const val TAB_HISTORY = 1
         const val TAB_SAVED = 2
+        private const val MENU_OPEN_NEW_TAB = 1
+        private const val MENU_COPY_LINK = 2
+        private const val MENU_DELETE_ITEM = 3
+    }
+
+    sealed class ListRow {
+        data class Header(val title: String) : ListRow()
+        data class Item(val entry: HubEntry) : ListRow()
     }
 
     data class HubEntry(
@@ -38,101 +58,132 @@ class DataHubActivity : AppCompatActivity() {
         val title: String,
         val subtitle: String,
         val openTarget: String,
-        val folder: String = ""
+        val folder: String = "",
+        val timeMs: Long = 0L
     )
-
-    private var activeTab = TAB_BOOKMARKS
-    private var editMode = false
-    private val selectedIds = mutableSetOf<String>()
-    private var currentEntries: List<HubEntry> = emptyList()
-    private var query = ""
 
     private lateinit var tabBookmarks: TextView
     private lateinit var tabHistory: TextView
     private lateinit var tabSavedPages: TextView
-    private lateinit var btnHubAdd: TextView
     private lateinit var btnHubEdit: TextView
+    private lateinit var btnHubAdd: ImageButton
     private lateinit var hubList: RecyclerView
     private lateinit var hubEmptyState: LinearLayout
+    private lateinit var hubEmptyIcon: ImageView
     private lateinit var hubEmptyLabel: TextView
+    private lateinit var hubBottomBarNormal: LinearLayout
+    private lateinit var btnHistoryClearAll: TextView
+    private lateinit var btnHistoryEdit: TextView
     private lateinit var hubEditBar: LinearLayout
+    private lateinit var btnHubClearSearch: ImageButton
+
+    private var activeTab = TAB_BOOKMARKS
+    private var editMode = false
+    private var query = ""
+    private var currentEntries: List<HubEntry> = emptyList()
+    private val selectedIds = LinkedHashSet<String>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_data_hub)
 
+        val root = findViewById<View>(R.id.dataHubRoot)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+
         tabBookmarks = findViewById(R.id.tabBookmarks)
         tabHistory = findViewById(R.id.tabHistory)
         tabSavedPages = findViewById(R.id.tabSavedPages)
-        btnHubAdd = findViewById(R.id.btnHubAdd)
         btnHubEdit = findViewById(R.id.btnHubEdit)
+        btnHubAdd = findViewById(R.id.btnHubAdd)
         hubList = findViewById(R.id.hubList)
         hubEmptyState = findViewById(R.id.hubEmptyState)
+        hubEmptyIcon = findViewById(R.id.hubEmptyIcon)
         hubEmptyLabel = findViewById(R.id.hubEmptyLabel)
+        hubBottomBarNormal = findViewById(R.id.hubBottomBarNormal)
+        btnHistoryClearAll = findViewById(R.id.btnHistoryClearAll)
+        btnHistoryEdit = findViewById(R.id.btnHistoryEdit)
         hubEditBar = findViewById(R.id.hubEditBar)
+        btnHubClearSearch = findViewById(R.id.btnHubClearSearch)
 
         hubList.layoutManager = LinearLayoutManager(this)
-        activeTab = intent.getIntExtra(EXTRA_INITIAL_TAB, TAB_BOOKMARKS).coerceIn(0, 2)
 
         findViewById<ImageButton>(R.id.btnBackHub).setOnClickListener { finish() }
-
         tabBookmarks.setOnClickListener { switchTab(TAB_BOOKMARKS) }
         tabHistory.setOnClickListener { switchTab(TAB_HISTORY) }
         tabSavedPages.setOnClickListener { switchTab(TAB_SAVED) }
 
-        btnHubAdd.setOnClickListener { showAddBookmarkDialog() }
         btnHubEdit.setOnClickListener { toggleEditMode(!editMode) }
+        btnHubAdd.setOnClickListener { showAddBookmarkDialog() }
 
-        findViewById<EditText>(R.id.hubSearchInput).addTextChangedListener(object : TextWatcher {
+        btnHistoryClearAll.setOnClickListener { confirmClearHistory() }
+        btnHistoryEdit.setOnClickListener {
+            if (currentEntries.isEmpty()) {
+                Toast.makeText(this, "Histórico vazio", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            toggleEditMode(true)
+        }
+
+        val searchInput = findViewById<EditText>(R.id.hubSearchInput)
+        btnHubClearSearch.setOnClickListener { searchInput.setText("") }
+        searchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
                 query = s?.toString()?.trim()?.lowercase(Locale.ROOT).orEmpty()
+                btnHubClearSearch.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
                 renderList()
             }
         })
 
         findViewById<TextView>(R.id.btnBatchSelectAll).setOnClickListener {
             if (selectedIds.size == currentEntries.size) selectedIds.clear()
-            else selectedIds.addAll(currentEntries.map { it.id })
+            else {
+                selectedIds.clear()
+                currentEntries.forEach { selectedIds.add(it.id) }
+            }
+            updateBottomBars()
             renderList()
         }
-        findViewById<TextView>(R.id.btnBatchOpen).setOnClickListener {
-            val first = currentEntries.firstOrNull { selectedIds.contains(it.id) }
-            if (first != null) {
-                returnUrlAndFinish(first.openTarget)
-            }
-        }
+
         findViewById<TextView>(R.id.btnBatchDelete).setOnClickListener {
-            if (activeTab == TAB_HISTORY && selectedIds.isEmpty()) {
-                MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.delete_all)
-                    .setMessage("Limpar todo o histórico de navegação?")
-                    .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(R.string.delete_all) { _, _ ->
-                        Store.clearHistory(this)
-                        toggleEditMode(false)
-                        Toast.makeText(this, "Histórico limpo", Toast.LENGTH_SHORT).show()
+            if (selectedIds.isEmpty()) return@setOnClickListener
+            MaterialAlertDialogBuilder(this)
+                .setTitle("Excluir ${selectedIds.size} item(ns)?")
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete) { _, _ ->
+                    when (activeTab) {
+                        TAB_BOOKMARKS -> selectedIds.forEach { Store.removeBookmark(this, it) }
+                        TAB_HISTORY -> selectedIds.forEach { Store.removeHistory(this, it) }
+                        TAB_SAVED -> selectedIds.forEach { path -> runCatching { File(path).delete() } }
                     }
-                    .show()
-            } else {
-                deleteSelected()
-            }
-        }
-        findViewById<TextView>(R.id.btnBatchDone).setOnClickListener {
-            toggleEditMode(false)
+                    selectedIds.clear()
+                    toggleEditMode(false)
+                }
+                .show()
         }
 
-        switchTab(activeTab)
+        findViewById<TextView>(R.id.btnBatchOpen).setOnClickListener {
+            val first = currentEntries.firstOrNull { selectedIds.contains(it.id) } ?: return@setOnClickListener
+            returnUrlAndFinish(first.openTarget, openInNewTab = false)
+        }
+
+        findViewById<TextView>(R.id.btnBatchDone).setOnClickListener { toggleEditMode(false) }
+
+        switchTab(intent.getIntExtra(EXTRA_INITIAL_TAB, TAB_BOOKMARKS))
     }
 
     private fun switchTab(tab: Int) {
         activeTab = tab
         selectedIds.clear()
         editMode = false
-        hubEditBar.visibility = if (tab == TAB_HISTORY) View.VISIBLE else View.GONE
+        updateBottomBars()
         findViewById<TextView>(R.id.btnBatchOpen).visibility = if (tab == TAB_HISTORY) View.GONE else View.VISIBLE
-        findViewById<TextView>(R.id.btnBatchDelete).text = if (tab == TAB_HISTORY) getString(R.string.delete_all) else getString(R.string.delete)
+        btnHubEdit.visibility = if (tab == TAB_HISTORY) View.GONE else View.VISIBLE
         btnHubEdit.text = getString(R.string.edit)
         btnHubAdd.visibility = if (tab == TAB_BOOKMARKS) View.VISIBLE else View.GONE
 
@@ -148,45 +199,86 @@ class DataHubActivity : AppCompatActivity() {
     private fun toggleEditMode(enabled: Boolean) {
         editMode = enabled
         selectedIds.clear()
-        hubEditBar.visibility = if (enabled || activeTab == TAB_HISTORY) View.VISIBLE else View.GONE
+        updateBottomBars()
         btnHubEdit.text = if (enabled) getString(R.string.done) else getString(R.string.edit)
         renderList()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::hubList.isInitialized) renderList()
+    private fun updateBottomBars() {
+        if (activeTab == TAB_HISTORY) {
+            hubBottomBarNormal.visibility = if (editMode) View.GONE else View.VISIBLE
+            hubEditBar.visibility = if (editMode) View.VISIBLE else View.GONE
+        } else {
+            hubBottomBarNormal.visibility = View.GONE
+            hubEditBar.visibility = if (editMode) View.VISIBLE else View.GONE
+        }
+        val count = currentEntries.count { selectedIds.contains(it.id) }
+        val btnBatchDelete = findViewById<TextView>(R.id.btnBatchDelete)
+        btnBatchDelete.text = if (count > 0) "${getString(R.string.delete)} ($count)" else getString(R.string.delete)
+    }
+
+    private fun confirmClearHistory() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Limpar histórico")
+            .setMessage("Limpar todo o histórico de navegação?")
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.delete_all) { _, _ ->
+                Store.clearHistory(this)
+                toggleEditMode(false)
+                Toast.makeText(this, "Histórico limpo", Toast.LENGTH_SHORT).show()
+            }
+            .show()
     }
 
     private fun renderList() {
         val raw = when (activeTab) {
             TAB_BOOKMARKS -> Store.bookmarks(this).map {
                 val sub = if (it.folder.isNotBlank()) "${it.folder} · ${it.url}" else it.url
-                HubEntry(it.url, it.title, sub, it.url, it.folder)
+                HubEntry(it.url, it.title, sub, it.url, it.folder, it.time)
             }
             TAB_HISTORY -> Store.history(this).map {
-                HubEntry(it.url, it.title, it.url, it.url)
+                val host = UrlUtils.normalizeHost(it.url) ?: it.url
+                HubEntry(it.url, it.title.ifBlank { host }, host, it.url, "", it.time)
             }
             else -> {
                 val dir = File(filesDir, "offline")
                 val files = dir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() }.orEmpty()
                 files.map { f ->
                     val kb = (f.length() / 1024L).coerceAtLeast(1L)
-                    HubEntry(f.absolutePath, f.name, "$kb KB · página offline", "file://${f.absolutePath}")
+                    HubEntry(f.absolutePath, f.name, "$kb KB · página offline", "file://${f.absolutePath}", "", f.lastModified())
                 }
             }
         }
 
         currentEntries = if (query.isEmpty()) raw else raw.filter {
-            it.title.lowercase(Locale.ROOT).contains(query) || it.subtitle.lowercase(Locale.ROOT).contains(query)
+            it.title.lowercase(Locale.ROOT).contains(query) ||
+                it.subtitle.lowercase(Locale.ROOT).contains(query) ||
+                it.openTarget.lowercase(Locale.ROOT).contains(query)
+        }
+
+        val rows: List<ListRow> = if (activeTab == TAB_HISTORY) {
+            val grouped = LinkedHashMap<String, MutableList<HubEntry>>()
+            for (e in currentEntries) {
+                grouped.getOrPut(formatGroupDate(e.timeMs)) { mutableListOf() }.add(e)
+            }
+            buildList {
+                for ((header, items) in grouped) {
+                    add(ListRow.Header(header))
+                    for (item in items) add(ListRow.Item(item))
+                }
+            }
+        } else {
+            currentEntries.map { ListRow.Item(it) }
         }
 
         if (currentEntries.isEmpty()) {
             hubList.visibility = View.GONE
             hubEmptyState.visibility = View.VISIBLE
-            hubEmptyLabel.text = when (activeTab) {
-                TAB_BOOKMARKS -> "Nenhum favorito salvo"
-                TAB_HISTORY -> "Histórico vazio"
+            hubEmptyIcon.visibility = if (activeTab == TAB_HISTORY) View.VISIBLE else View.GONE
+            hubEmptyLabel.text = when {
+                query.isNotEmpty() -> "Nenhum resultado para \"$query\""
+                activeTab == TAB_BOOKMARKS -> "Nenhum favorito salvo"
+                activeTab == TAB_HISTORY -> "Histórico vazio"
                 else -> "Nenhuma página salva offline"
             }
         } else {
@@ -195,122 +287,175 @@ class DataHubActivity : AppCompatActivity() {
         }
 
         hubList.adapter = HubAdapter(
-            entries = currentEntries,
+            rows = rows,
+            showTime = activeTab == TAB_HISTORY,
             editMode = editMode,
             selectedIds = selectedIds,
             onToggleSelect = { id ->
                 if (!selectedIds.add(id)) selectedIds.remove(id)
+                updateBottomBars()
                 renderList()
             },
-            onOpen = { entry -> returnUrlAndFinish(entry.openTarget) },
+            onOpen = { entry -> returnUrlAndFinish(entry.openTarget, openInNewTab = false) },
+            onLongPress = { anchor, entry -> showHistoryItemMenu(anchor, entry) },
             onDelete = { entry -> deleteSingle(entry) }
         )
     }
 
     private fun deleteSingle(entry: HubEntry) {
         when (activeTab) {
-            TAB_BOOKMARKS -> Store.removeBookmarkAndOptionalShortcut(this, entry.id, alsoRemoveShortcut = true)
-            TAB_HISTORY -> Store.removeHistoryItem(this, entry.id)
-            else -> runCatching { File(entry.id).delete() }
+            TAB_BOOKMARKS -> Store.removeBookmark(this, entry.id)
+            TAB_HISTORY -> Store.removeHistory(this, entry.id)
+            TAB_SAVED -> runCatching { File(entry.id).delete() }
         }
-        selectedIds.remove(entry.id)
         renderList()
     }
 
-    private fun deleteSelected() {
-        val toDelete = currentEntries.filter { selectedIds.contains(it.id) }
-        if (toDelete.isEmpty()) return
-        toDelete.forEach { entry ->
-            when (activeTab) {
-                TAB_BOOKMARKS -> Store.removeBookmarkAndOptionalShortcut(this, entry.id, alsoRemoveShortcut = true)
-                TAB_HISTORY -> Store.removeHistoryItem(this, entry.id)
-                else -> runCatching { File(entry.id).delete() }
+    private fun formatGroupDate(ts: Long): String {
+        if (ts <= 0L) return "Anteriores"
+        val now = Calendar.getInstance()
+        val cal = Calendar.getInstance().apply { timeInMillis = ts }
+        val sameYear = now.get(Calendar.YEAR) == cal.get(Calendar.YEAR)
+        val dayDiff = now.get(Calendar.DAY_OF_YEAR) - cal.get(Calendar.DAY_OF_YEAR)
+        return when {
+            sameYear && dayDiff == 0 -> "Hoje"
+            sameYear && dayDiff == 1 -> "Ontem"
+            sameYear -> SimpleDateFormat("dd MMM", Locale("pt", "BR")).format(Date(ts))
+            else -> SimpleDateFormat("dd MMM yyyy", Locale("pt", "BR")).format(Date(ts))
+        }
+    }
+
+    private fun showHistoryItemMenu(anchor: View, entry: HubEntry) {
+        val themed = ContextThemeWrapper(this, R.style.ThemeOverlay_Atlas_DarkPopupMenu)
+        val popup = PopupMenu(themed, anchor)
+        popup.menu.add(0, MENU_OPEN_NEW_TAB, 0, "Abrir em nova aba").setIcon(R.drawable.ic_add)
+        popup.menu.add(0, MENU_COPY_LINK, 1, getString(R.string.copy_link)).setIcon(R.drawable.ic_link)
+        popup.menu.add(0, MENU_DELETE_ITEM, 2, "Remover do histórico").setIcon(R.drawable.ic_delete)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            popup.setForceShowIcon(true)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_OPEN_NEW_TAB -> {
+                    returnUrlAndFinish(entry.openTarget, openInNewTab = true)
+                    true
+                }
+                MENU_COPY_LINK -> {
+                    val cb = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cb.setPrimaryClip(ClipData.newPlainText("Atlas URL", entry.openTarget))
+                    Toast.makeText(this, R.string.link_copied, Toast.LENGTH_SHORT).show()
+                    true
+                }
+                MENU_DELETE_ITEM -> {
+                    deleteSingle(entry)
+                    true
+                }
+                else -> false
             }
         }
-        selectedIds.clear()
-        Toast.makeText(this, "${toDelete.size} item(ns) removido(s)", Toast.LENGTH_SHORT).show()
-        toggleEditMode(false)
+        popup.show()
     }
 
     private fun showAddBookmarkDialog() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 12)
+            setPadding(48, 24, 48, 8)
         }
         val titleIn = EditText(this).apply { hint = "Título" }
         val urlIn = EditText(this).apply { hint = "https://..." }
-        val folderIn = EditText(this).apply { hint = "Pasta raiz" }
-        val pinCheck = CheckBox(this).apply { text = "Adicionar à página inicial" }
-        box.addView(titleIn)
-        box.addView(urlIn)
-        box.addView(folderIn)
-        box.addView(pinCheck)
+        val folderIn = EditText(this).apply { hint = "Pasta (opcional)" }
+        box.addView(titleIn); box.addView(urlIn); box.addView(folderIn)
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("Adicionar favorito")
+            .setTitle("Novo favorito")
             .setView(box)
             .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton("Salvar") { _, _ ->
-                val rawUrl = urlIn.text.toString().trim()
-                val cleanUrl = UrlUtils.normalizeShortcutUrl(rawUrl)
-                if (cleanUrl == null) {
-                    Toast.makeText(this, "URL inválida", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
+            .setPositiveButton(R.string.save) { _, _ ->
+                val url = UrlUtils.normalizeUserInput(urlIn.text.toString())
+                if (url.startsWith("http")) {
+                    Store.addBookmark(this, titleIn.text.toString(), url, folderIn.text.toString())
+                    renderList()
                 }
-                val title = titleIn.text.toString().trim().ifBlank { UrlUtils.extractHost(cleanUrl) ?: cleanUrl }
-                val folder = folderIn.text.toString().trim()
-                if (!Store.isBookmarked(this, cleanUrl)) {
-                    Store.toggleBookmark(this, title, cleanUrl, folder)
-                }
-                if (pinCheck.isChecked) {
-                    Store.addOrUpdateShortcut(this, title, cleanUrl)
-                }
-                Toast.makeText(this, "Favorito salvo", Toast.LENGTH_SHORT).show()
-                renderList()
             }
             .show()
     }
 
-    private fun returnUrlAndFinish(url: String) {
-        val data = Intent().apply { putExtra(EXTRA_OPEN_URL, url) }
+    private fun returnUrlAndFinish(url: String, openInNewTab: Boolean = false) {
+        val data = Intent().apply {
+            putExtra(EXTRA_OPEN_URL, url)
+            putExtra(EXTRA_OPEN_IN_NEW_TAB, openInNewTab)
+        }
         setResult(Activity.RESULT_OK, data)
         finish()
     }
 
     private class HubAdapter(
-        private val entries: List<HubEntry>,
+        private val rows: List<ListRow>,
+        private val showTime: Boolean,
         private val editMode: Boolean,
         private val selectedIds: Set<String>,
         private val onToggleSelect: (String) -> Unit,
         private val onOpen: (HubEntry) -> Unit,
+        private val onLongPress: (View, HubEntry) -> Unit,
         private val onDelete: (HubEntry) -> Unit
     ) : RecyclerView.Adapter<HubAdapter.VH>() {
 
+        private val hourFmt = SimpleDateFormat("HH:mm", Locale("pt", "BR"))
+
         class VH(v: View) : RecyclerView.ViewHolder(v) {
-            val check: CheckBox = v.findViewById(R.id.hubItemCheck)
+            val header: TextView = v.findViewById(R.id.hubGroupHeader)
+            val row: LinearLayout = v.findViewById(R.id.hubRowContainer)
             val title: TextView = v.findViewById(R.id.hubItemTitle)
             val sub: TextView = v.findViewById(R.id.hubItemSubtitle)
+            val time: TextView = v.findViewById(R.id.hubItemTime)
             val del: ImageButton = v.findViewById(R.id.hubItemDelete)
+            val selectCircle: View = v.findViewById(R.id.hubSelectCircle)
+            val divider: View = v.findViewById(R.id.hubItemDivider)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
             VH(LayoutInflater.from(parent.context).inflate(R.layout.item_data_hub_row, parent, false))
 
         override fun onBindViewHolder(holder: VH, position: Int) {
-            val e = entries[position]
-            holder.title.text = e.title
-            holder.sub.text = e.subtitle
-            holder.check.visibility = if (editMode) View.VISIBLE else View.GONE
-            holder.del.visibility = if (editMode) View.GONE else View.VISIBLE
-            holder.check.setOnCheckedChangeListener(null)
-            holder.check.isChecked = selectedIds.contains(e.id)
-            holder.check.setOnCheckedChangeListener { _, _ -> onToggleSelect(e.id) }
-            holder.itemView.setOnClickListener {
-                if (editMode) onToggleSelect(e.id) else onOpen(e)
+            when (val r = rows[position]) {
+                is ListRow.Header -> {
+                    holder.header.visibility = View.VISIBLE
+                    holder.header.text = r.title
+                    holder.row.visibility = View.GONE
+                    holder.divider.visibility = View.GONE
+                }
+                is ListRow.Item -> {
+                    val e = r.entry
+                    holder.header.visibility = View.GONE
+                    holder.row.visibility = View.VISIBLE
+                    holder.divider.visibility = View.VISIBLE
+                    holder.title.text = e.title
+                    holder.sub.text = e.subtitle
+                    if (showTime && e.timeMs > 0L) {
+                        holder.time.visibility = View.VISIBLE
+                        holder.time.text = hourFmt.format(Date(e.timeMs))
+                    } else {
+                        holder.time.visibility = View.GONE
+                    }
+                    holder.del.visibility = if (editMode) View.GONE else View.VISIBLE
+                    holder.selectCircle.visibility = if (editMode) View.VISIBLE else View.GONE
+                    holder.selectCircle.isSelected = selectedIds.contains(e.id)
+                    holder.row.setOnClickListener {
+                        if (editMode) onToggleSelect(e.id) else onOpen(e)
+                    }
+                    holder.row.setOnLongClickListener {
+                        if (!editMode && showTime) {
+                            onLongPress(holder.row, e)
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    holder.del.setOnClickListener { onDelete(e) }
+                }
             }
-            holder.del.setOnClickListener { onDelete(e) }
         }
 
-        override fun getItemCount(): Int = entries.size
+        override fun getItemCount(): Int = rows.size
     }
 }

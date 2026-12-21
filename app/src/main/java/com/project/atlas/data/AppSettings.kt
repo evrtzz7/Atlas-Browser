@@ -32,19 +32,6 @@ object AppSettings {
         prefs(ctx).edit().putBoolean("adblock_builtin_enabled", v).apply()
     }
 
-    fun adblockCustomFilters(ctx: Context): String =
-        prefs(ctx).getString("adblock_custom_filters", "") ?: ""
-    fun setAdblockCustomFilters(ctx: Context, v: String) {
-        prefs(ctx).edit().putString("adblock_custom_filters", v).apply()
-    }
-
-    // never | daily | weekly | monthly
-    fun adblockSubUpdateInterval(ctx: Context): String =
-        prefs(ctx).getString("adblock_sub_update_interval", "never") ?: "never"
-    fun setAdblockSubUpdateInterval(ctx: Context, v: String) {
-        prefs(ctx).edit().putString("adblock_sub_update_interval", v).apply()
-    }
-
     fun jsEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean("js_enabled", true)
     fun desktopMode(ctx: Context): Boolean = prefs(ctx).getBoolean("desktop_mode", false)
     fun setDesktopMode(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("desktop_mode", v).apply() }

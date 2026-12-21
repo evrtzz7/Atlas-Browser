@@ -1,5 +1,6 @@
 package com.project.atlas
 
+import android.app.Dialog
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.ClipData
@@ -12,11 +13,14 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.widget.CheckBox
@@ -24,17 +28,17 @@ import android.widget.EditText
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.project.atlas.core.AtlasDownloader
 import com.project.atlas.data.DownloadRecord
 import com.project.atlas.data.DownloadStatus
@@ -441,7 +445,8 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun showItemMenu(record: DownloadRecord, anchor: View) {
-        val popup = PopupMenu(this, anchor)
+        val themedCtx = ContextThemeWrapper(this, R.style.ThemeOverlay_Atlas_DarkPopupMenu)
+        val popup = PopupMenu(themedCtx, anchor)
         popup.menu.add(0, MENU_OPEN, 0, "Abrir com").setIcon(R.drawable.ic_open_external)
         popup.menu.add(0, MENU_RENAME, 1, "Renomear").setIcon(R.drawable.ic_edit)
         popup.menu.add(0, MENU_REDOWNLOAD, 2, "Baixar novamente").setIcon(R.drawable.ic_refresh)
@@ -496,12 +501,31 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun openDownload(record: DownloadRecord) {
-        val uri = DownloadStore.resolveUri(this, record)
+        val uri = DownloadStore.resolveUri(this, record)?.let { toShareableUri(it) }
         if (uri == null) {
             Toast.makeText(this, "Arquivo indisponível para abrir", Toast.LENGTH_SHORT).show()
             return
         }
         val mime = resolveOpenMimeType(record, uri)
+        if (mime == "application/vnd.android.package-archive" &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !packageManager.canRequestPackageInstalls()
+        ) {
+            Toast.makeText(
+                this,
+                "Permita instalar apps desconhecidos para o Atlas e tente novamente",
+                Toast.LENGTH_LONG
+            ).show()
+            runCatching {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
+            return
+        }
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -534,8 +558,18 @@ class DownloadsActivity : AppCompatActivity() {
         }
     }
 
+    private fun toShareableUri(uri: Uri): Uri? {
+        if (uri.scheme != "file") return uri
+        val path = uri.path ?: return null
+        val file = File(path)
+        if (!file.exists()) return null
+        return runCatching {
+            FileProvider.getUriForFile(this, "${packageName}.fileprovider", file)
+        }.getOrNull()
+    }
+
     private fun shareDownload(record: DownloadRecord) {
-        val fileUri = DownloadStore.resolveUri(this, record)
+        val fileUri = DownloadStore.resolveUri(this, record)?.let { toShareableUri(it) }
         val intent = if (fileUri != null) {
             Intent(Intent.ACTION_SEND).apply {
                 type = record.mimeType.ifBlank { "*/*" }
@@ -556,42 +590,37 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun showNewDownloadDialog() {
-        val pad = dp(20)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(10), pad, 0)
-        }
-        val input = EditText(this).apply {
-            hint = "https://exemplo.com/arquivo.zip"
-            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
-            isSingleLine = true
-            setTextColor(ContextCompat.getColor(this@DownloadsActivity, R.color.text_primary))
-            setHintTextColor(ContextCompat.getColor(this@DownloadsActivity, R.color.text_secondary))
-        }
-        container.addView(input)
+        val dialog = createViaDialog(R.layout.dialog_download_input)
+        val title = dialog.findViewById<TextView>(R.id.downloadInputTitle)
+        val input = dialog.findViewById<EditText>(R.id.downloadInputField)
+        val btnCancel = dialog.findViewById<TextView>(R.id.btnDownloadInputCancel)
+        val btnOk = dialog.findViewById<TextView>(R.id.btnDownloadInputOk)
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Novo download")
-            .setView(container)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton("Baixar") { _, _ ->
-                val raw = input.text?.toString()?.trim().orEmpty()
-                if (raw.isBlank()) {
-                    Toast.makeText(this, "Cole um link válido", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                val url = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
-                val guessedName = URLUtil.guessFileName(url, null, null).ifBlank { "download" }
-                val ext = MimeTypeMap.getFileExtensionFromUrl(url)
-                val mime = if (!ext.isNullOrBlank()) {
-                    MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.lowercase(Locale.ROOT))
-                        ?: "application/octet-stream"
-                } else {
-                    "application/octet-stream"
-                }
-                enqueueDownload(url, guessedName, mime)
+        title.text = "Novo download"
+        input.hint = "https://exemplo.com/arquivo.zip"
+        input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+        btnOk.text = "Baixar"
+
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnOk.setOnClickListener {
+            val raw = input.text?.toString()?.trim().orEmpty()
+            if (raw.isBlank()) {
+                Toast.makeText(this, "Cole um link válido", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
-            .show()
+            val url = if (raw.startsWith("http://") || raw.startsWith("https://")) raw else "https://$raw"
+            val guessedName = URLUtil.guessFileName(url, null, null).ifBlank { "download" }
+            val ext = MimeTypeMap.getFileExtensionFromUrl(url)
+            val mime = if (!ext.isNullOrBlank()) {
+                MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext.lowercase(Locale.ROOT))
+                    ?: "application/octet-stream"
+            } else {
+                "application/octet-stream"
+            }
+            enqueueDownload(url, guessedName, mime)
+            dialog.dismiss()
+        }
+        dialog.show()
     }
 
     private fun enqueueDownload(url: String, filename: String, mimeType: String) {
@@ -609,99 +638,90 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun showRenameDialog(record: DownloadRecord) {
-        val pad = dp(20)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(10), pad, 0)
-        }
-        val input = EditText(this).apply {
-            setText(record.filename)
-            setSelection(record.filename.length)
-            isSingleLine = true
-            setTextColor(ContextCompat.getColor(this@DownloadsActivity, R.color.text_primary))
-        }
-        container.addView(input)
+        val dialog = createViaDialog(R.layout.dialog_download_input)
+        val title = dialog.findViewById<TextView>(R.id.downloadInputTitle)
+        val input = dialog.findViewById<EditText>(R.id.downloadInputField)
+        val btnCancel = dialog.findViewById<TextView>(R.id.btnDownloadInputCancel)
+        val btnOk = dialog.findViewById<TextView>(R.id.btnDownloadInputOk)
 
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Renomear")
-            .setView(container)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.ok) { _, _ ->
-                val newName = input.text?.toString()?.trim().orEmpty()
-                if (newName.isBlank()) {
-                    Toast.makeText(this, "Nome inválido", Toast.LENGTH_SHORT).show()
-                    return@setPositiveButton
-                }
-                // Atualiza o registro usando DownloadStore.record (remove pelo id quando > 0 e insere atualizado)
-                val updated = record.copy(filename = newName)
-                if (record.id > 0L) {
-                    DownloadStore.record(this, updated)
-                } else {
-                    removeRecordEntryOnly(record)
-                    DownloadStore.record(this, updated)
-                }
-                // Tenta renomear arquivo físico em /sdcard/Download se existir e for acessível
-                runCatching {
-                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    val src = File(dir, record.filename)
-                    val dst = File(dir, newName)
-                    if (src.exists() && !dst.exists()) src.renameTo(dst)
-                }
-                reloadData()
-                Toast.makeText(this, "Renomeado", Toast.LENGTH_SHORT).show()
+        title.text = "Renomear"
+        input.setText(record.filename)
+        input.setSelection(record.filename.length)
+
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnOk.setOnClickListener {
+            val newName = input.text?.toString()?.trim().orEmpty()
+            if (newName.isBlank()) {
+                Toast.makeText(this, "Nome inválido", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
             }
-            .show()
+            val updated = record.copy(filename = newName)
+            if (record.id > 0L) {
+                DownloadStore.record(this, updated)
+            } else {
+                removeRecordEntryOnly(record)
+                DownloadStore.record(this, updated)
+            }
+            runCatching {
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val src = File(dir, record.filename)
+                val dst = File(dir, newName)
+                if (src.exists() && !dst.exists()) src.renameTo(dst)
+            }
+            reloadData()
+            Toast.makeText(this, "Renomeado", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+        dialog.show()
     }
 
     private fun showDeleteConfirmDialog(targets: List<DownloadRecord>) {
-        val pad = dp(20)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, dp(8), pad, 0)
-        }
+        val dialog = createViaDialog(R.layout.dialog_download_delete)
+        val message = dialog.findViewById<TextView>(R.id.downloadDeleteMessage)
+        val deleteFileCheck = dialog.findViewById<CheckBox>(R.id.downloadDeleteIncludeFile)
+        val btnCancel = dialog.findViewById<TextView>(R.id.btnDownloadDeleteCancel)
+        val btnConfirm = dialog.findViewById<TextView>(R.id.btnDownloadDeleteConfirm)
 
-        val message = TextView(this).apply {
-            text = if (targets.size == 1) {
-                "Excluirá este download feito?\n${targets.first().filename}"
-            } else {
-                "Excluirá estes downloads feitos (${targets.size} no total)?"
-            }
-            textSize = 14f
-            setTextColor(ContextCompat.getColor(this@DownloadsActivity, R.color.text_primary))
+        message.text = if (targets.size == 1) {
+            "Excluir este download?\n${targets.first().filename}"
+        } else {
+            "Excluir ${targets.size} downloads selecionados?"
         }
-        container.addView(message)
+        deleteFileCheck.isChecked = false
 
-        val deleteFileCheck = CheckBox(this).apply {
-            text = "Incluindo o arquivo baixado"
-            textSize = 14f
-            isChecked = false
-            setTextColor(ContextCompat.getColor(this@DownloadsActivity, R.color.text_primary))
-            setPadding(dp(4), dp(14), 0, dp(4))
-        }
-        container.addView(deleteFileCheck)
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.delete)
-            .setView(container)
-            .setNegativeButton(R.string.cancel, null)
-            .setPositiveButton(R.string.ok) { _, _ ->
-                val includeFile = deleteFileCheck.isChecked
-                for (rec in targets) {
-                    if (includeFile) {
-                        DownloadStore.delete(this, rec)
-                        runCatching {
-                            val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                            val f = File(dir, rec.filename)
-                            if (f.exists()) f.delete()
-                        }
-                    } else {
-                        DownloadStore.delete(this, rec, deleteFile = false)
+        btnCancel.setOnClickListener { dialog.dismiss() }
+        btnConfirm.setOnClickListener {
+            val includeFile = deleteFileCheck.isChecked
+            for (rec in targets) {
+                if (includeFile) {
+                    DownloadStore.delete(this, rec, deleteFile = true)
+                    runCatching {
+                        val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        val f = File(dir, rec.filename)
+                        if (f.exists()) f.delete()
                     }
+                } else {
+                    DownloadStore.delete(this, rec, deleteFile = false)
                 }
-                setEditMode(false)
-                reloadData()
             }
-            .show()
+            setEditMode(false)
+            reloadData()
+            dialog.dismiss()
+        }
+        dialog.show()
+    }
+
+    private fun createViaDialog(layoutRes: Int): Dialog {
+        return Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            setContentView(layoutInflater.inflate(layoutRes, null))
+            window?.apply {
+                setBackgroundDrawableResource(android.R.color.transparent)
+                val width = (resources.displayMetrics.widthPixels - dp(48)).coerceAtLeast(dp(260))
+                setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+                setDimAmount(0.48f)
+            }
+        }
     }
 
     /**

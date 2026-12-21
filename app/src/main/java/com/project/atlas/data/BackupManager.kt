@@ -40,7 +40,6 @@ object BackupManager {
             put("bookmarks", safeJsonArray(store.getString("bookmarks", "[]")))
             put("shortcuts", safeJsonArray(store.getString("shortcuts", "[]")))
             put("siteOverrides", SiteSettingsStore.exportJson(ctx))
-            put("userscripts", UserScriptStore.exportJson(ctx))
             put("settings", settingsObj)
         }
     }
@@ -65,7 +64,6 @@ object BackupManager {
             Store.invalidateCache()
 
             root.optJSONObject("siteOverrides")?.let { SiteSettingsStore.importJson(ctx, it) }
-            root.optJSONArray("userscripts")?.let { UserScriptStore.importJson(ctx, it) }
             root.optJSONObject("settings")?.let { s ->
                 val pe = PreferenceManager.getDefaultSharedPreferences(ctx).edit()
                 val keys = s.keys()

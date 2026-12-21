@@ -18,6 +18,8 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class ResourceDetectorActivity : AppCompatActivity() {
 
@@ -37,6 +39,21 @@ class ResourceDetectorActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_resource_detector)
+
+        val rootView = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        if (rootView != null) {
+            val initL = rootView.paddingLeft
+            val initT = rootView.paddingTop
+            val initR = rootView.paddingRight
+            val initB = rootView.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                v.setPadding(initL + bars.left, initT + bars.top, initR + bars.right, initB + bars.bottom)
+                insets
+            }
+        }
 
         tabId = intent.getStringExtra(EXTRA_TAB_ID).orEmpty()
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()

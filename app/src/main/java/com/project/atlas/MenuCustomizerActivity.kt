@@ -16,6 +16,8 @@ import androidx.recyclerview.widget.RecyclerView
 import com.project.atlas.core.MenuActionSpec
 import com.project.atlas.core.MenuLayoutStore
 import java.util.Collections
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MenuCustomizerActivity : AppCompatActivity() {
 
@@ -27,6 +29,21 @@ class MenuCustomizerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_menu_customizer)
+
+        val rootView = findViewById<ViewGroup>(android.R.id.content).getChildAt(0)
+        if (rootView != null) {
+            val initL = rootView.paddingLeft
+            val initT = rootView.paddingTop
+            val initR = rootView.paddingRight
+            val initB = rootView.paddingBottom
+            ViewCompat.setOnApplyWindowInsetsListener(rootView) { v, insets ->
+                val bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                v.setPadding(initL + bars.left, initT + bars.top, initR + bars.right, initB + bars.bottom)
+                insets
+            }
+        }
 
         findViewById<ImageButton>(R.id.btnBackCustomizer).setOnClickListener { finish() }
         findViewById<TextView>(R.id.btnResetMenu).setOnClickListener {
