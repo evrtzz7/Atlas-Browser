@@ -22,7 +22,7 @@ object AppSettings {
         prefs(ctx).getString("home_url", UrlUtils.HOME_URL)?.ifBlank { UrlUtils.HOME_URL }
             ?: UrlUtils.HOME_URL
 
-    fun gestureNav(ctx: Context): Boolean = prefs(ctx).getBoolean("gesture_nav", true)
+    fun gestureNav(ctx: Context): Boolean = prefs(ctx).getBoolean("gesture_nav", false)
     fun blockAds(ctx: Context): Boolean = prefs(ctx).getBoolean("block_ads", true)
     fun setBlockAds(ctx: Context, v: Boolean) { prefs(ctx).edit().putBoolean("block_ads", v).apply() }
 

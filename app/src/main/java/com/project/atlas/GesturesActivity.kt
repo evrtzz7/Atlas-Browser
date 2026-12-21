@@ -256,10 +256,10 @@ class GesturesActivity : AppCompatActivity() {
             subSwitches.add(sw)
         }
 
-        addSubToggle("Swipe to seek", ActionRegistry.KEY_VIDEO_SWIPE_SEEK, true)
-        addSubToggle("Hold to speed up", ActionRegistry.KEY_VIDEO_HOLD_SPEED, true)
-        addSubToggle("Adjust volume", ActionRegistry.KEY_VIDEO_ADJUST_VOLUME, true)
-        addSubToggle("Adjust brightness", ActionRegistry.KEY_VIDEO_ADJUST_BRIGHTNESS, true)
+        addSubToggle("Swipe to seek", ActionRegistry.KEY_VIDEO_SWIPE_SEEK, false)
+        addSubToggle("Hold to speed up", ActionRegistry.KEY_VIDEO_HOLD_SPEED, false)
+        addSubToggle("Adjust volume", ActionRegistry.KEY_VIDEO_ADJUST_VOLUME, false)
+        addSubToggle("Adjust brightness", ActionRegistry.KEY_VIDEO_ADJUST_BRIGHTNESS, false)
 
         fun applyMasterState(enabled: Boolean) {
             header.alpha = if (enabled) 1f else 0.45f

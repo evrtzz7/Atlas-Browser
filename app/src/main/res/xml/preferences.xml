@@ -23,7 +23,7 @@
             android:key="gesture_nav"
             android:title="Gestos na barra"
             android:summary="Deslizar na barra troca de aba"
-            android:defaultValue="true" />
+            android:defaultValue="false" />
         <ListPreference
             android:key="ua_preset"
             android:title="Agente de usuário"

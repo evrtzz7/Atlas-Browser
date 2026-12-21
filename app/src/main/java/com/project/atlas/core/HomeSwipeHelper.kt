@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.ViewConfiguration
+import com.project.atlas.data.AppSettings
 import com.project.atlas.ui.EdgeSwipeIndicatorView
 import kotlin.math.abs
 
@@ -92,7 +93,7 @@ class HomeSwipeHelper(
                 startY = ev.rawY
 
                 // 1) Omnibox aberta: swipe para baixo fecha teclado + overlay
-                if (isOmniboxOpen()) {
+                if (isOmniboxOpen() && AppSettings.gestureNav(context)) {
                     mode = Mode.OMNIBOX_SWIPE_DOWN
                     obtainVelocityTracker(ev)
                     return false
@@ -104,7 +105,7 @@ class HomeSwipeHelper(
                 }
 
                 // 2) Home visível: arrastar para baixo/cima abre Omnibox
-                if (isHomeVisible()) {
+                if (isHomeVisible() && AppSettings.gestureNav(context)) {
                     mode = Mode.HOME_VERTICAL
                     obtainVelocityTracker(ev)
                     return false

@@ -164,23 +164,23 @@ object ActionRegistry {
     }
 
     fun isEdgeBackForwardEnabled(ctx: Context): Boolean =
-        getBool(ctx, KEY_EDGE_BACK_FORWARD, true)
+        getBool(ctx, KEY_EDGE_BACK_FORWARD, false)
 
     fun isVolumeScrollEnabled(ctx: Context): Boolean =
         getBool(ctx, KEY_VOLUME_SCROLL, false)
 
     fun isVideoGesturesEnabled(ctx: Context): Boolean =
-        getBool(ctx, KEY_VIDEO_GESTURES_ENABLED, true)
+        getBool(ctx, KEY_VIDEO_GESTURES_ENABLED, false)
 
     fun isVideoSwipeSeekEnabled(ctx: Context): Boolean =
-        getBool(ctx, KEY_VIDEO_SWIPE_SEEK, true)
+        getBool(ctx, KEY_VIDEO_SWIPE_SEEK, false)
 
     fun isVideoHoldSpeedEnabled(ctx: Context): Boolean =
-        getBool(ctx, KEY_VIDEO_HOLD_SPEED, true)
+        getBool(ctx, KEY_VIDEO_HOLD_SPEED, false)
 
     fun isVideoAdjustVolumeEnabled(ctx: Context): Boolean =
-        getBool(ctx, KEY_VIDEO_ADJUST_VOLUME, true)
+        getBool(ctx, KEY_VIDEO_ADJUST_VOLUME, false)
 
     fun isVideoAdjustBrightnessEnabled(ctx: Context): Boolean =
-        getBool(ctx, KEY_VIDEO_ADJUST_BRIGHTNESS, true)
+        getBool(ctx, KEY_VIDEO_ADJUST_BRIGHTNESS, false)
 }

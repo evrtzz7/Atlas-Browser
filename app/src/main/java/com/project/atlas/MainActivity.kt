@@ -295,7 +295,8 @@ class MainActivity : AppCompatActivity() {
             hideSystemBarsForFullscreen()
         }
         refreshWallpaper()
-        currentTab()?.webView?.onResume()
+        refreshSystemGestureExclusion()
+        applyTabLifecycleState(currentTab(), pauseInactive = true)
     }
 
     override fun onPause() {
@@ -303,8 +304,17 @@ class MainActivity : AppCompatActivity() {
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
-        if (!inPip) {
-            currentTab()?.webView?.onPause()
+        val keepActiveRunning = inPip || customView != null
+        tabs.forEachIndexed { idx, t ->
+            val isCurrent = idx == currentIndex
+            if (!isCurrent || !keepActiveRunning) {
+                runCatching { t.webView.onPause() }
+            }
+            if (!isCurrent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    t.webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+                }
+            }
         }
     }
 
@@ -361,6 +371,30 @@ class MainActivity : AppCompatActivity() {
         super.onTrimMemory(level)
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             WallpaperManager.evict()
+        }
+        if (level >= TRIM_MEMORY_RUNNING_LOW || level >= TRIM_MEMORY_UI_HIDDEN) {
+            val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+            val hasVideoFullscreen = customView != null
+            val active = currentTab()
+            tabs.forEach { t ->
+                if (t !== active && !inPip && !hasVideoFullscreen) {
+                    runCatching {
+                        t.webView.onPause()
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            t.webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+                        }
+                    }
+                }
+            }
+            if (level >= TRIM_MEMORY_RUNNING_CRITICAL || level >= TRIM_MEMORY_COMPLETE) {
+                if (active != null && !inPip && !hasVideoFullscreen) {
+                    runCatching { active.webView.clearCache(false) }
+                } else {
+                    tabs.firstOrNull { it !== active }?.webView?.let {
+                        runCatching { it.clearCache(false) }
+                    }
+                }
+            }
         }
     }
 
@@ -525,23 +559,10 @@ class MainActivity : AppCompatActivity() {
         // Obrigatório (Android 10–17 / API 29+): impede que o gesto lateral do sistema
         // roube o swipe de Voltar/Avançar do Atlas nas bordas esquerda/direita.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val updateGestureExclusion: (View) -> Unit = { v ->
-                val w = v.width
-                val h = v.height
-                if (w > 0 && h > 0) {
-                    val exclWidth = dp(36).coerceAtMost(w / 2)
-                    val exclHeight = dp(200).coerceAtMost(h)
-                    val top = ((h - exclHeight) / 2).coerceAtLeast(0)
-                    val bottom = (top + exclHeight).coerceAtMost(h)
-                    val leftRect = Rect(0, top, exclWidth, bottom)
-                    val rightRect = Rect((w - exclWidth).coerceAtLeast(0), top, w, bottom)
-                    ViewCompat.setSystemGestureExclusionRects(v, listOf(leftRect, rightRect))
-                }
-            }
-            rootContainer.doOnLayout { updateGestureExclusion(it) }
+            rootContainer.doOnLayout { refreshSystemGestureExclusion(it) }
             rootContainer.addOnLayoutChangeListener { v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
                 if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-                    updateGestureExclusion(v)
+                    refreshSystemGestureExclusion(v)
                 }
             }
         }
@@ -854,7 +875,8 @@ class MainActivity : AppCompatActivity() {
     private fun showUnifiedBar() {
         if (!barHidden) return
         barHidden = false
-        unifiedBar.animate().translationY(0f).setDuration(180).start()
+        unifiedBar.animate().cancel()
+        unifiedBar.animate().translationY(0f).setDuration(180).withLayer().start()
     }
 
     private fun hideUnifiedBar() {
@@ -970,8 +992,53 @@ class MainActivity : AppCompatActivity() {
 
     private fun currentTab(): BrowserTab? = tabs.getOrNull(currentIndex)
 
+    private fun refreshSystemGestureExclusion(target: View? = findViewById(R.id.rootContainer)) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val v = target ?: return
+        if (!ActionRegistry.isEdgeBackForwardEnabled(this)) {
+            ViewCompat.setSystemGestureExclusionRects(v, emptyList())
+            return
+        }
+        val w = v.width
+        val h = v.height
+        if (w > 0 && h > 0) {
+            val exclWidth = dp(36).coerceAtMost(w / 2)
+            val exclHeight = dp(200).coerceAtMost(h)
+            val top = ((h - exclHeight) / 2).coerceAtLeast(0)
+            val bottom = (top + exclHeight).coerceAtMost(h)
+            val leftRect = Rect(0, top, exclWidth, bottom)
+            val rightRect = Rect((w - exclWidth).coerceAtLeast(0), top, w, bottom)
+            ViewCompat.setSystemGestureExclusionRects(v, listOf(leftRect, rightRect))
+        }
+    }
+
+    private fun applyTabLifecycleState(activeTab: BrowserTab?, pauseInactive: Boolean) {
+        val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
+        val hasVideoFullscreen = customView != null
+        tabs.forEach { t ->
+            val isActive = (t === activeTab)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching {
+                    if (isActive) {
+                        t.webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                    } else {
+                        t.webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+                    }
+                }
+            }
+            if (isActive) {
+                if (t.url != UrlUtils.HOME_URL) {
+                    runCatching { t.webView.onResume() }
+                }
+            } else if (pauseInactive && !inPip && !hasVideoFullscreen) {
+                runCatching { t.webView.onPause() }
+            }
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     private fun configureWebView(tab: BrowserTab, wv: WebView) {
+        wv.setLayerType(View.LAYER_TYPE_NONE, null)
         wv.addJavascriptInterface(AtlasJsBridge(this), "AtlasBridge")
         val s = wv.settings
         s.javaScriptEnabled = AppSettings.jsEnabled(this)
@@ -989,6 +1056,9 @@ class MainActivity : AppCompatActivity() {
         s.allowFileAccess = false
         s.allowContentAccess = false
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            s.offscreenPreRaster = true
+        }
         val initialSite = SiteSettingsStore.resolve(this, tab.url)
         s.setSupportMultipleWindows(true)
         s.javaScriptCanOpenWindowsAutomatically = initialSite.popupsAllowed
@@ -1133,7 +1203,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 Toast.makeText(this@MainActivity, "Aba reiniciada após falta de memória", Toast.LENGTH_SHORT).show()
-                loadInCurrentTab(UrlUtils.HOME_URL)
+                if (tab == currentTab()) loadInCurrentTab(UrlUtils.HOME_URL)
                 return true
             }
         }
@@ -1292,7 +1362,15 @@ class MainActivity : AppCompatActivity() {
         }
         configureWebView(tab, wv)
         tabs.add(tab)
-        if (switchTo) switchToTab(tabs.lastIndex) else updateTabCount()
+        if (switchTo) {
+            switchToTab(tabs.lastIndex)
+        } else {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                runCatching { wv.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true) }
+            }
+            runCatching { wv.onPause() }
+            updateTabCount()
+        }
         if (url != UrlUtils.HOME_URL) tab.webView.loadUrl(url)
     }
 
@@ -1420,6 +1498,7 @@ class MainActivity : AppCompatActivity() {
                 FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             )
         }
+        applyTabLifecycleState(tab, pauseInactive = true)
         showUnifiedBar()
         updateChrome()
     }
@@ -2967,6 +3046,8 @@ class MainActivity : AppCompatActivity() {
             hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
         val isImage = hit.type == WebView.HitTestResult.IMAGE_TYPE ||
             hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+
+        if (!isLink && !isImage) return false
 
         val candidates = buildList {
             if (isLink) {
