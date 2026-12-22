@@ -53,8 +53,8 @@ object UrlUtils {
     fun toUrl(input: String, engine: String, customSearchTemplate: String = ""): String? {
         val text = input.trim()
         if (text.isEmpty()) return HOME_URL
+        if (isBlockedScheme(text)) return null
         val lower = text.lowercase(Locale.ROOT)
-        if (lower.startsWith("javascript:") || lower.startsWith("vbscript:")) return null
         if (lower == HOME_URL) return HOME_URL
         if (lower.startsWith("http://") || lower.startsWith("https://") ||
             lower.startsWith("about:") || lower.startsWith("data:")

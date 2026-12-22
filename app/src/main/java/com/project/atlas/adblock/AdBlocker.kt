@@ -128,13 +128,10 @@ object AdBlocker {
 
     fun getSnapshotStats(): FilterSnapshot = snapshot
 
-    private val EMPTY_BYTES = ByteArray(0)
-    private val NO_STORE_HEADERS = mapOf("Cache-Control" to "no-store")
-
     fun emptyResponse(): WebResourceResponse = WebResourceResponse(
         "text/plain", "utf-8", 200, "OK",
-        NO_STORE_HEADERS,
-        ByteArrayInputStream(EMPTY_BYTES)
+        mapOf("Cache-Control" to "no-store"),
+        ByteArrayInputStream(ByteArray(0))
     )
 
     private fun matchesDomainSet(host: String, set: Set<String>): Boolean {

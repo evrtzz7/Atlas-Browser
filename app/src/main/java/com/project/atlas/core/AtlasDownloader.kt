@@ -2,6 +2,8 @@ package com.project.atlas.core
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -76,6 +78,17 @@ object AtlasDownloader {
     private val idGenerator = AtomicLong(System.currentTimeMillis())
     private val activeTasks = ConcurrentHashMap<Long, DownloadTask>()
 
+    data class CompletedDownload(
+        val id: Long,
+        val filename: String,
+        val mimeType: String,
+        val localUri: String,
+        val sizeBytes: Long
+    )
+
+    @Volatile
+    var onDownloadCompleted: ((CompletedDownload) -> Unit)? = null
+
     private class DownloadTask(
         val id: Long,
         val url: String,
@@ -147,21 +160,7 @@ object AtlasDownloader {
             return false
         }
 
-        if (isHlsUrl(lower)) {
-            toast(
-                appCtx,
-                "Stream HLS (.m3u8) não é um arquivo direto; use um player externo ou copie o link."
-            )
-            return false
-        }
-
-        if (isDashUrl(lower)) {
-            toast(
-                appCtx,
-                "Stream DASH (.mpd) não é um arquivo direto; use um player externo ou copie o link."
-            )
-            return false
-        }
+        // Sem restrição de tipo: permite baixar qualquer arquivo direto, inclusive .apk, .xapk, .apkm, .m3u8 e .mpd.
 
         val safeMime = normalizeMime(mimeType) ?: "application/octet-stream"
         val cdName = parseContentDisposition(contentDisposition)
@@ -521,6 +520,15 @@ object AtlasDownloader {
                     mimeType = parsed.mimeType
                 )
                 toast(appCtx, "Download concluído: $safeName")
+                notifyCompleted(
+                    CompletedDownload(
+                        id = downloadId,
+                        filename = safeName,
+                        mimeType = parsed.mimeType,
+                        localUri = outUri.toString(),
+                        sizeBytes = size
+                    )
+                )
             } catch (e: Exception) {
                 cleanupOutput(appCtx, mediaUri, legacyFile)
                 DownloadStore.updateProgress(
@@ -647,6 +655,15 @@ object AtlasDownloader {
                     mimeType = result.mimeType
                 )
                 toast(appCtx, "Download concluído: ${task.filename}")
+                notifyCompleted(
+                    CompletedDownload(
+                        id = task.id,
+                        filename = task.filename,
+                        mimeType = result.mimeType,
+                        localUri = outUri.toString(),
+                        sizeBytes = finalSize
+                    )
+                )
                 return
             } catch (_: DownloadPausedException) {
                 val saved = if (partFile.exists()) partFile.length() else 0L
@@ -1082,6 +1099,92 @@ object AtlasDownloader {
             .replace("\r", "\\r")
             .replace("\n", "\\n")
         return "'$escaped'"
+    }
+
+    private fun notifyCompleted(item: CompletedDownload) {
+        val cb = onDownloadCompleted ?: return
+        mainHandler.post {
+            runCatching { cb(item) }
+        }
+    }
+
+    fun isInstallablePackage(filename: String, mimeType: String?): Boolean {
+        val lowerName = filename.lowercase(Locale.ROOT)
+        val lowerMime = mimeType.orEmpty().lowercase(Locale.ROOT)
+        return lowerName.endsWith(".apk") ||
+            lowerName.endsWith(".xapk") ||
+            lowerName.endsWith(".apkm") ||
+            lowerMime == "application/vnd.android.package-archive"
+    }
+
+    fun openOrInstall(context: Context, localUri: String, filename: String, mimeType: String? = null) {
+        if (localUri.isBlank()) {
+            toast(context, "Arquivo indisponível")
+            return
+        }
+        val rawUri = runCatching { Uri.parse(localUri) }.getOrNull()
+        if (rawUri == null) {
+            toast(context, "URI inválida para abrir arquivo")
+            return
+        }
+        val shareUri = if (rawUri.scheme.equals("file", ignoreCase = true)) {
+            val filePath = rawUri.path ?: run {
+                toast(context, "Caminho de arquivo inválido")
+                return
+            }
+            val file = File(filePath)
+            if (!file.exists()) {
+                toast(context, "Arquivo não encontrado")
+                return
+            }
+            runCatching {
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            }.getOrElse { rawUri }
+        } else {
+            rawUri
+        }
+
+        val lowerName = filename.lowercase(Locale.ROOT)
+        val isApk = lowerName.endsWith(".apk") ||
+            mimeType.equals("application/vnd.android.package-archive", ignoreCase = true)
+
+        if (isApk && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            toast(context, "Permita instalar apps desconhecidos pelo Atlas")
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:${context.packageName}")
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { context.startActivity(permIntent) }
+            return
+        }
+
+        val resolvedMime = when {
+            isApk -> "application/vnd.android.package-archive"
+            !mimeType.isNullOrBlank() && mimeType != "application/octet-stream" -> mimeType
+            else -> {
+                val ext = lowerName.substringAfterLast('.', missingDelimiterValue = "")
+                if (ext.isNotBlank()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
+            } ?: "*/*"
+        }
+
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(shareUri, resolvedMime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opened = runCatching { context.startActivity(viewIntent) }.isSuccess
+        if (!opened && resolvedMime != "*/*") {
+            val fallback = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(shareUri, "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            if (runCatching { context.startActivity(fallback) }.isFailure) {
+                toast(context, "Nenhum app encontrado para abrir este arquivo")
+            }
+        }
     }
 
     private fun toast(context: Context, msg: String) {

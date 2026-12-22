@@ -18,8 +18,6 @@ object WallpaperManager {
     private val cache = object : LruCache<String, Bitmap>(MAX_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
-    private var lastMetaKey: String? = null
-    private var lastMeta: LoadedWallpaper? = null
 
     data class LoadedWallpaper(
         val bitmap: Bitmap,
@@ -55,10 +53,6 @@ object WallpaperManager {
         val f = file(ctx)
         if (!f.exists()) return null
         val key = "${f.absolutePath}_${f.lastModified()}"
-        val cachedMeta = lastMeta
-        if (key == lastMetaKey && cachedMeta != null && !cachedMeta.bitmap.isRecycled && cache.get(key) != null) {
-            return cachedMeta
-        }
         val bmp = cache.get(key) ?: run {
             val dm = ctx.resources.displayMetrics
             val decoded = decodeSampledFile(f, dm.widthPixels.coerceAtLeast(720), dm.heightPixels.coerceAtLeast(1280))
@@ -69,10 +63,7 @@ object WallpaperManager {
         val lum = averageLuminance(bmp)
         val isDark = lum < 0.55f
         val scrimAlpha = ((0.22f + lum * 0.42f).coerceIn(0.22f, 0.60f) * 255).roundToInt()
-        return LoadedWallpaper(bmp, isDark, scrimAlpha).also {
-            lastMetaKey = key
-            lastMeta = it
-        }
+        return LoadedWallpaper(bmp, isDark, scrimAlpha)
     }
 
     fun evict() {

@@ -449,10 +449,7 @@ object Store {
             if (sanitized.size >= MAX_SHORTCUTS) break
         }
         shortcutsCache = sanitized
-        shortcutsDirty = false
-        val appCtx = ctx.applicationContext
-        appContext = appCtx
-        prefs(appCtx).edit().putString(KEY_SHORTCUTS, encodeShortcuts(sanitized)).apply()
+        writeShortcuts(ctx, sanitized)
     }
 
     @Synchronized
@@ -488,41 +485,12 @@ object Store {
 
     @Synchronized
     fun searchHistory(ctx: Context, query: String): List<SavedItem> {
-        val q = query.trim()
+        val q = query.trim().lowercase(Locale.ROOT)
         val list = loadHistory(ctx)
         if (q.isEmpty()) return list.toList()
         return list.filter {
-            it.title.contains(q, ignoreCase = true) || it.url.contains(q, ignoreCase = true)
+            it.title.lowercase(Locale.ROOT).contains(q) || it.url.lowercase(Locale.ROOT).contains(q)
         }
-    }
-
-    /** Busca direta sem alocacoes extras para sugestoes da omnibox. */
-    @Synchronized
-    fun searchSuggestions(ctx: Context, query: String, limit: Int = 6): List<SavedItem> {
-        val needle = query.trim()
-        if (needle.isEmpty() || limit <= 0) return emptyList()
-        val out = ArrayList<SavedItem>(limit)
-        val seenUrls = HashSet<String>(limit * 2)
-
-        for (item in loadBookmarks(ctx)) {
-            if (out.size >= limit) return out
-            if ((item.url.contains(needle, ignoreCase = true) || item.title.contains(needle, ignoreCase = true)) &&
-                seenUrls.add(item.url)
-            ) out.add(item)
-        }
-        for (sc in loadShortcuts(ctx)) {
-            if (out.size >= limit) return out
-            if ((sc.url.contains(needle, ignoreCase = true) || sc.label.contains(needle, ignoreCase = true)) &&
-                seenUrls.add(sc.url)
-            ) out.add(SavedItem(title = sc.label, url = sc.url, time = 0L, folder = ""))
-        }
-        for (item in loadHistory(ctx)) {
-            if (out.size >= limit) return out
-            if ((item.url.contains(needle, ignoreCase = true) || item.title.contains(needle, ignoreCase = true)) &&
-                seenUrls.add(item.url)
-            ) out.add(item)
-        }
-        return out
     }
 
     @Synchronized

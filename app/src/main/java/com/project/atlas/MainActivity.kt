@@ -192,18 +192,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var omniboxSuggestions: LinearLayout
     private lateinit var btnOmniboxClear: ImageButton
     private lateinit var btnOmniboxGo: ImageButton
-    private var pendingOmniboxQuery = ""
-    private var lastOmniboxQuery: String? = null
-    private val omniboxSuggestRunnable = Runnable {
-        refreshOmniboxSuggestions(pendingOmniboxQuery)
-    }
-    private val suggestionHolders = ArrayList<SuggestionRowHolder>(6)
-    private class SuggestionRowHolder(
-        val root: LinearLayout,
-        val title: TextView,
-        val url: TextView,
-        var targetUrl: String = ""
-    )
     private var lastSysTop: Int = 0
     private var lastSysBottom: Int = 0
     private var animatingSwitch = false
@@ -225,7 +213,6 @@ class MainActivity : AppCompatActivity() {
     private var currentIndex = 0
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var barHidden = false
-    private var toolbarAutoHideScroll = false
     private var defaultBarColor = 0
     private val uiHandler = Handler(Looper.getMainLooper())
     private val detectorPillScheduled = AtomicBoolean(false)
@@ -397,6 +384,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        AtlasDownloader.onDownloadCompleted = downloadCompletedListener
         if (customView == null) {
             applyOrientation()
             applyToolbarPreferences()
@@ -593,11 +581,26 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private val downloadCompletedListener: (AtlasDownloader.CompletedDownload) -> Unit = { done ->
+        if (!isFinishing && !isDestroyed) {
+            val root = findViewById<View>(R.id.rootContainer)
+            val isPkg = AtlasDownloader.isInstallablePackage(done.filename, done.mimeType)
+            val actionLabel = if (isPkg) "INSTALAR" else "ABRIR"
+            val sb = Snackbar.make(root, "Concluído: ${done.filename}", Snackbar.LENGTH_LONG)
+                .setAction(actionLabel) {
+                    AtlasDownloader.openOrInstall(this, done.localUri, done.filename, done.mimeType)
+                }
+            sb.show()
+        }
+    }
+
     override fun onDestroy() {
+        if (AtlasDownloader.onDownloadCompleted === downloadCompletedListener) {
+            AtlasDownloader.onDownloadCompleted = null
+        }
         exitVideoFullscreen()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         uiHandler.removeCallbacks(detectorPillRunnable)
-        uiHandler.removeCallbacks(omniboxSuggestRunnable)
         resetBarSwipe()
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
@@ -959,7 +962,6 @@ class MainActivity : AppCompatActivity() {
     private fun applyToolbarPreferences() {
         val pos = AppSettings.toolbarPosition(this)
         val style = AppSettings.toolbarStyle(this)
-        toolbarAutoHideScroll = AppSettings.toolbarAutoHide(this) == "scroll"
         val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
         val isTop = pos == "top"
         val isFloating = if (isHome) style == "floating" else false
@@ -1077,14 +1079,7 @@ class MainActivity : AppCompatActivity() {
             override fun afterTextChanged(s: Editable?) {
                 val txt = s?.toString().orEmpty()
                 btnOmniboxClear.visibility = if (txt.isEmpty()) View.GONE else View.VISIBLE
-                pendingOmniboxQuery = txt
-                uiHandler.removeCallbacks(omniboxSuggestRunnable)
-                if (txt.isBlank()) {
-                    lastOmniboxQuery = ""
-                    omniboxSuggestions.visibility = View.GONE
-                } else {
-                    uiHandler.postDelayed(omniboxSuggestRunnable, 80L)
-                }
+                refreshOmniboxSuggestions(txt)
             }
         })
         omniboxInput.setOnEditorActionListener { _, actionId, event ->
@@ -1111,7 +1106,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun openOmnibox() {
         runCatching {
-            lastOmniboxQuery = null
             val cur = currentTab()?.url.orEmpty()
             val initial = if (cur == UrlUtils.HOME_URL || cur.isBlank()) "" else cur
             omniboxOverlay.visibility = View.VISIBLE
@@ -1130,8 +1124,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun closeOmnibox() {
-        uiHandler.removeCallbacks(omniboxSuggestRunnable)
-        lastOmniboxQuery = null
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         omniboxInput.windowToken?.let { imm?.hideSoftInputFromWindow(it, 0) }
         omniboxOverlay.visibility = View.GONE
@@ -1225,6 +1217,7 @@ class MainActivity : AppCompatActivity() {
     private fun configureWebView(tab: BrowserTab, wv: WebView) {
         wv.setLayerType(View.LAYER_TYPE_NONE, null)
         wv.addJavascriptInterface(AtlasJsBridge(this), "AtlasBridge")
+        wv.addJavascriptInterface(AtlasBlobBridge(this), "AtlasBlobBridge")
         val s = wv.settings
         s.javaScriptEnabled = AppSettings.jsEnabled(this)
         s.domStorageEnabled = !tab.isPrivate
@@ -1263,13 +1256,11 @@ class MainActivity : AppCompatActivity() {
             findCount.text = if (total == 0) "0/0" else "${active + 1}/$total"
         }
 
-        val hideScrollPx = dp(12)
-        val showScrollPx = dp(8)
         wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-            if (toolbarAutoHideScroll) {
+            if (AppSettings.toolbarAutoHide(this) == "scroll") {
                 val dy = scrollY - oldScrollY
-                if (dy > hideScrollPx) hideUnifiedBar()
-                else if (dy < -showScrollPx || scrollY == 0) showUnifiedBar()
+                if (dy > dp(12)) hideUnifiedBar()
+                else if (dy < -dp(8) || scrollY == 0) showUnifiedBar()
             }
         }
 
@@ -1293,20 +1284,17 @@ class MainActivity : AppCompatActivity() {
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val reqUri = request?.url ?: return null
-                val reqUrl = reqUri.toString()
-                val reqHost = reqUri.host?.lowercase(Locale.ROOT)?.removePrefix("www.")
-                val pageHost = tab.host.ifEmpty { UrlUtils.extractHost(tab.url).orEmpty() }.ifEmpty { null }
+                val reqUrl = request?.url?.toString() ?: return null
+                val mainUrl = tab.url
+                val reqHost = UrlUtils.extractHost(reqUrl)
+                val pageHost = UrlUtils.extractHost(mainUrl)
                 val resolved = if (request.isForMainFrame) {
-                    SiteSettingsStore.resolve(this@MainActivity, reqUrl).also {
-                        tab.resolvedSiteSettings = it
-                        tab.host = reqHost.orEmpty()
-                    }
+                    SiteSettingsStore.resolve(this@MainActivity, reqUrl).also { tab.resolvedSiteSettings = it }
                 } else {
-                    tab.resolvedSiteSettings ?: SiteSettingsStore.resolve(this@MainActivity, tab.url).also { tab.resolvedSiteSettings = it }
+                    tab.resolvedSiteSettings ?: SiteSettingsStore.resolve(this@MainActivity, mainUrl).also { tab.resolvedSiteSettings = it }
                 }
-                val blocked = !request.isForMainFrame && resolved.adBlockEnabled && AdBlocker.isBlocked(reqHost, pageHost, tab.id)
-                NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"], hostHint = reqHost)
+                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost, request.isForMainFrame, tab.id)
+                NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"])
                 if (!blocked && tab == currentTab()) {
                     scheduleDetectorPillUpdate()
                 }
@@ -1405,9 +1393,8 @@ class MainActivity : AppCompatActivity() {
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 if (tab != currentTab()) return
-                val targetVis = if (newProgress in 1..99) View.VISIBLE else View.GONE
-                if (progressBar.visibility != targetVis) progressBar.visibility = targetVis
-                if (targetVis == View.VISIBLE && progressBar.progress != newProgress) progressBar.progress = newProgress
+                progressBar.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                progressBar.progress = newProgress
             }
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -1593,69 +1580,56 @@ class MainActivity : AppCompatActivity() {
         return popupTab
     }
 
-    /** Sugestoes da omnibox: favoritos, atalhos e historico com pool de views reutilizaveis. */
+    /** Sugestoes da omnibox: favoritos e historico que contem o texto digitado (ate 6). */
     private fun refreshOmniboxSuggestions(query: String) {
-        val needle = query.trim()
+        omniboxSuggestions.removeAllViews()
+        val needle = query.trim().lowercase()
         if (needle.isEmpty()) {
-            lastOmniboxQuery = ""
             omniboxSuggestions.visibility = View.GONE
             return
         }
-        if (needle == lastOmniboxQuery) return
-        lastOmniboxQuery = needle
-        val picks = runCatching { Store.searchSuggestions(this, needle, limit = 6) }.getOrDefault(emptyList())
+        val seen = HashSet<String>()
+        val picks = mutableListOf<SavedItem>()
+        val source = runCatching { Store.bookmarks(this) + Store.history(this) }.getOrDefault(emptyList())
+        for (item in source) {
+            if (picks.size >= 6) break
+            val hit = item.url.lowercase().contains(needle) || item.title.lowercase().contains(needle)
+            if (hit && seen.add(item.url)) picks.add(item)
+        }
         if (picks.isEmpty()) {
             omniboxSuggestions.visibility = View.GONE
             return
         }
-        ensureSuggestionPool(picks.size)
-        for (i in suggestionHolders.indices) {
-            val holder = suggestionHolders[i]
-            if (i < picks.size) {
-                val item = picks[i]
-                val titleText = item.title.ifBlank { item.url }
-                if (holder.title.text != titleText) holder.title.text = titleText
-                if (holder.url.text != item.url) holder.url.text = item.url
-                holder.targetUrl = item.url
-                holder.root.visibility = View.VISIBLE
-            } else {
-                holder.root.visibility = View.GONE
-            }
-        }
+        for (item in picks) omniboxSuggestions.addView(suggestionRow(item))
         omniboxSuggestions.visibility = View.VISIBLE
     }
 
-    private fun ensureSuggestionPool(needed: Int) {
-        while (suggestionHolders.size < needed) {
-            val title = TextView(this).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                textSize = 14f
-                setTextColor(getColor(R.color.text_primary))
+    private fun suggestionRow(item: SavedItem): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener {
+                closeOmnibox()
+                loadInCurrentTab(item.url)
             }
-            val url = TextView(this).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                textSize = 12f
-                setTextColor(getColor(R.color.text_secondary))
-            }
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(16), dp(10), dp(16), dp(10))
-                addView(title)
-                addView(url)
-            }
-            val holder = SuggestionRowHolder(row, title, url)
-            row.setOnClickListener {
-                val target = holder.targetUrl
-                if (target.isNotEmpty()) {
-                    closeOmnibox()
-                    loadInCurrentTab(target)
-                }
-            }
-            suggestionHolders.add(holder)
-            omniboxSuggestions.addView(row)
         }
+        val title = TextView(this).apply {
+            text = item.title.ifBlank { item.url }
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 14f
+            setTextColor(getColor(R.color.text_primary))
+        }
+        val url = TextView(this).apply {
+            text = item.url
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 12f
+            setTextColor(getColor(R.color.text_secondary))
+        }
+        row.addView(title)
+        row.addView(url)
+        return row
     }
 
     /** Troca de aba com deslize: a aba atual sai para o lado do gesto e a nova entra pelo lado oposto. */
@@ -1708,13 +1682,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             homeView.visibility = View.GONE
             webContainer.visibility = View.VISIBLE
-            if (tab.webView.parent !== webContainer) {
-                (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
-                webContainer.addView(
-                    tab.webView,
-                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-                )
-            }
+            (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
+            webContainer.addView(
+                tab.webView,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            )
         }
         applyTabLifecycleState(tab, pauseInactive = true)
         showUnifiedBar()
@@ -1948,7 +1920,7 @@ class MainActivity : AppCompatActivity() {
                 tab.desktopOverride = next
                 applyUserAgent(tab.webView, next)
                 tab.webView.reload()
-                Toast.makeText(this, if (next) "Modo desktop ativado" else "Modo celular ativado", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, if (next) "Modo desktop ativado (esta aba)" else "Modo móvel ativado (esta aba)", Toast.LENGTH_SHORT).show()
             }
             "orientation" -> cycleOrientation()
             "text_size" -> showTextSizeDialog()
@@ -2041,8 +2013,6 @@ class MainActivity : AppCompatActivity() {
             val preset = AppSettings.uaPreset(this)
             BrowserTools.resolveUserAgent(preset, AppSettings.customUa(this), WebSettings.getDefaultUserAgent(this))
         }
-        wv.settings.useWideViewPort = true
-        wv.settings.loadWithOverviewMode = true
     }
 
     private fun cycleOrientation() {
@@ -2453,11 +2423,12 @@ class MainActivity : AppCompatActivity() {
             ?: URLUtil.guessFileName(url, contentDisposition, mimeType)
                 .ifBlank { "download" }
 
-        val message = if (contentLength > 0L) {
-            "$fileName\n\nTamanho do arquivo: ${formatFileSize(contentLength)}"
+        val sizeLine = if (contentLength > 0L) {
+            formatFileSize(contentLength)
         } else {
-            fileName
+            "Tamanho desconhecido"
         }
+        val message = "$fileName\n\nTamanho do arquivo: $sizeLine"
 
         val dialog = MaterialAlertDialogBuilder(this)
             .setTitle("Deseja baixar este arquivo?")
@@ -2468,15 +2439,30 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("OK") { _, _ ->
-                AtlasDownloader.start(
-                    context = this,
-                    rawUrl = url,
-                    suggestedFilename = fileName,
-                    mimeType = mimeType,
-                    userAgent = userAgent,
-                    referer = referer,
-                    contentDisposition = contentDisposition
-                )
+                if (url.lowercase(java.util.Locale.ROOT).startsWith("blob:")) {
+                    val activeWv = currentTab()?.webView
+                    if (activeWv != null) {
+                        Toast.makeText(this, "Preparando download: $fileName", Toast.LENGTH_SHORT).show()
+                        val js = AtlasDownloader.buildBlobDownloadJs(
+                            blobUrl = url,
+                            suggestedFilename = fileName,
+                            mimeType = mimeType
+                        )
+                        activeWv.evaluateJavascript(js, null)
+                    } else {
+                        Toast.makeText(this, "Aba inativa para baixar link blob:", Toast.LENGTH_SHORT).show()
+                    }
+                } else {
+                    AtlasDownloader.start(
+                        context = this,
+                        rawUrl = url,
+                        suggestedFilename = fileName,
+                        mimeType = mimeType,
+                        userAgent = userAgent,
+                        referer = referer,
+                        contentDisposition = contentDisposition
+                    )
+                }
             }
             .create()
 
@@ -2936,11 +2922,7 @@ class MainActivity : AppCompatActivity() {
                 val from = vh.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from in items.indices && to in items.indices && from != to) {
-                    if (from < to) {
-                        for (i in from until to) java.util.Collections.swap(items, i, i + 1)
-                    } else {
-                        for (i in from downTo to + 1) java.util.Collections.swap(items, i, i - 1)
-                    }
+                    java.util.Collections.swap(items, from, to)
                     mgrAdapter.notifyItemMoved(from, to)
                     return true
                 }
@@ -2951,19 +2933,14 @@ class MainActivity : AppCompatActivity() {
         })
         touchHelper.attachToRecyclerView(grid)
 
-        var shortcutsSaved = false
-        fun commitOrder() {
-            if (shortcutsSaved) return
-            shortcutsSaved = true
-            Store.reorderShortcuts(this, items.toList())
-            refreshSpeedDial()
-        }
         view.findViewById<View>(R.id.btnShortcutManagerDone)?.setOnClickListener {
-            commitOrder()
+            Store.reorderShortcuts(this, items)
+            refreshSpeedDial()
             dialog.dismiss()
         }
         dialog.setOnDismissListener {
-            commitOrder()
+            Store.reorderShortcuts(this, items)
+            refreshSpeedDial()
         }
         dialog.show()
     }
@@ -3191,6 +3168,35 @@ class MainActivity : AppCompatActivity() {
             val tabId = activity.currentTab()?.id ?: return
             NetworkLogStore.recordMedia(url, tabId, kindHint = kind, source = "dom")
             activity.scheduleDetectorPillUpdate()
+        }
+    }
+
+    private class AtlasBlobBridge(private val activity: MainActivity) {
+        @JavascriptInterface
+        fun onBlobData(dataUrl: String?, suggestedFilename: String?, mimeType: String?) {
+            val safeData = dataUrl.orEmpty()
+            if (safeData.isBlank()) {
+                activity.runOnUiThread {
+                    Toast.makeText(activity, "Falha ao ler arquivo blob:", Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+            activity.runOnUiThread {
+                AtlasDownloader.start(
+                    context = activity,
+                    rawUrl = safeData,
+                    suggestedFilename = suggestedFilename?.takeIf { it.isNotBlank() },
+                    mimeType = mimeType?.takeIf { it.isNotBlank() }
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun onBlobError(message: String?) {
+            activity.runOnUiThread {
+                val detail = message?.takeIf { it.isNotBlank() } ?: "Erro desconhecido"
+                Toast.makeText(activity, "Erro no download blob: $detail", Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

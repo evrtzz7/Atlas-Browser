@@ -376,7 +376,7 @@ class DownloadsActivity : AppCompatActivity() {
         val ext = record.filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
         val mime = record.mimeType.lowercase(Locale.ROOT)
         return when {
-            ext == "apk" || mime == "application/vnd.android.package-archive" -> FilterCategory.APK
+            ext == "apk" || ext == "xapk" || ext == "apkm" || mime == "application/vnd.android.package-archive" -> FilterCategory.APK
             mime.startsWith("image/") || ext in IMAGE_EXTS -> FilterCategory.IMAGES
             mime.startsWith("video/") || ext in VIDEO_EXTS -> FilterCategory.VIDEO
             mime.startsWith("audio/") || ext in AUDIO_EXTS -> FilterCategory.AUDIO
@@ -400,7 +400,8 @@ class DownloadsActivity : AppCompatActivity() {
     }
 
     private fun formatSize(bytes: Long): String {
-        val safe = if (bytes < 0L) 0L else bytes
+        if (bytes < 0L) return "Desconhecido"
+        val safe = bytes
         return when {
             safe >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.1f GB", safe / (1024.0 * 1024.0 * 1024.0))
             safe >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", safe / (1024.0 * 1024.0))
