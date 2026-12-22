@@ -361,6 +361,10 @@ class MainActivity : AppCompatActivity() {
 
     private var pendingDataHubUrl: Boolean = false
     private var defaultUserAgentCache: String? = null
+    private var lastToolbarIsHome: Boolean? = null
+    private var lastToolbarPos: String? = null
+    private var activeDownloadBanner: View? = null
+    private var dismissDownloadBannerRunnable: Runnable? = null
 
     private val dataHubLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -530,6 +534,7 @@ class MainActivity : AppCompatActivity() {
         }
         refreshSystemGestureExclusion()
         applyTabLifecycleState(currentTab(), pauseInactive = true)
+        AtlasDownloader.consumePendingCompleted()?.let { showDownloadCompletedBanner(it) }
     }
 
     override fun onPause() {
@@ -721,23 +726,94 @@ class MainActivity : AppCompatActivity() {
     }
 
     private val downloadCompletedListener: (AtlasDownloader.CompletedDownload) -> Unit = { done ->
-        if (!isFinishing && !isDestroyed) {
-            val root = findViewById<View>(R.id.rootContainer)
-            val sb = Snackbar.make(root, "Download concluído: ${done.filename}", Snackbar.LENGTH_LONG)
-                .setAction("VISUALIZAR") {
-                    startActivity(Intent(this, DownloadsActivity::class.java))
-                }
-                .setActionTextColor(Color.parseColor("#FFFFFF"))
-            if (::unifiedBar.isInitialized && unifiedBar.visibility == View.VISIBLE) {
-                sb.anchorView = unifiedBar
-            }
-            sb.view.setBackgroundResource(R.drawable.bg_snackbar_via_dark)
-            sb.view.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)?.apply {
-                setTextColor(Color.parseColor("#F5F5F7"))
-                maxLines = 2
-            }
-            sb.show()
+        showDownloadCompletedBanner(done)
+    }
+
+    private fun showDownloadCompletedBanner(done: AtlasDownloader.CompletedDownload) {
+        if (isFinishing || isDestroyed) return
+        val root = findViewById<FrameLayout>(R.id.rootContainer) ?: return
+
+        dismissDownloadBannerRunnable?.let { uiHandler.removeCallbacks(it) }
+        activeDownloadBanner?.let { root.removeView(it) }
+
+        val banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setBackgroundResource(R.drawable.bg_snackbar_via_dark)
+            elevation = dp(22).toFloat()
+            setPadding(dp(16), dp(12), dp(12), dp(12))
+            alpha = 0f
+            translationY = dp(12).toFloat()
         }
+
+        val label = TextView(this).apply {
+            text = "Download concluído: ${done.filename}"
+            setTextColor(Color.parseColor("#F5F5F7"))
+            textSize = 13.5f
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+        }
+        banner.addView(
+            label,
+            LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(12)
+            }
+        )
+
+        val actionBtn = TextView(this).apply {
+            text = "VISUALIZAR"
+            setTextColor(Color.parseColor("#6698FF"))
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                dismissDownloadBanner()
+                startActivity(Intent(this@MainActivity, DownloadsActivity::class.java))
+            }
+        }
+        banner.addView(
+            actionBtn,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        val isTop = AppSettings.toolbarPosition(this) == "top"
+        val barOffset = if (!isTop && ::unifiedBar.isInitialized && unifiedBar.visibility == View.VISIBLE) {
+            dp(68)
+        } else {
+            dp(14)
+        }
+        val lp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM
+        ).apply {
+            marginStart = dp(12)
+            marginEnd = dp(12)
+            bottomMargin = lastSysBottom + barOffset
+        }
+
+        root.addView(banner, lp)
+        activeDownloadBanner = banner
+        banner.animate().alpha(1f).translationY(0f).setDuration(180).start()
+
+        val dismissTask = Runnable { dismissDownloadBanner() }
+        dismissDownloadBannerRunnable = dismissTask
+        uiHandler.postDelayed(dismissTask, 6000L)
+    }
+
+    private fun dismissDownloadBanner() {
+        dismissDownloadBannerRunnable?.let { uiHandler.removeCallbacks(it) }
+        dismissDownloadBannerRunnable = null
+        val banner = activeDownloadBanner ?: return
+        activeDownloadBanner = null
+        banner.animate().alpha(0f).translationY(dp(10).toFloat()).setDuration(150).withEndAction {
+            (banner.parent as? ViewGroup)?.removeView(banner)
+        }.start()
     }
 
     override fun onDestroy() {
@@ -1111,6 +1187,8 @@ class MainActivity : AppCompatActivity() {
         val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
         val isTop = pos == "top"
         val isFloating = if (isHome) style == "floating" else false
+        lastToolbarIsHome = isHome
+        lastToolbarPos = pos
 
         val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
         val pillLp = urlPill.layoutParams as LinearLayout.LayoutParams
@@ -1158,6 +1236,7 @@ class MainActivity : AppCompatActivity() {
             pillLp.height = dp(44)
             pillLp.marginEnd = dp(8)
             urlPill.setBackgroundResource(R.drawable.bg_url_pill)
+            urlPill.background?.setTintList(null)
         }
 
         urlPill.layoutParams = pillLp
@@ -1899,7 +1978,9 @@ class MainActivity : AppCompatActivity() {
                 adblockCountBadge.visibility = View.GONE
             }
         }
-        if (layoutChanged) {
+        val isHomeNow = tab == null || tab.url == UrlUtils.HOME_URL
+        val posNow = AppSettings.toolbarPosition(this)
+        if (layoutChanged || lastToolbarIsHome != isHomeNow || lastToolbarPos != posNow) {
             applyToolbarPreferences()
         }
         updateDetectorPill()

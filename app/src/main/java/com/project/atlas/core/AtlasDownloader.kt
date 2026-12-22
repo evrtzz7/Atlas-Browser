@@ -101,6 +101,15 @@ object AtlasDownloader {
     @Volatile
     var onDownloadCompleted: ((CompletedDownload) -> Unit)? = null
 
+    @Volatile
+    private var pendingCompleted: CompletedDownload? = null
+
+    fun consumePendingCompleted(): CompletedDownload? {
+        val item = pendingCompleted
+        pendingCompleted = null
+        return item
+    }
+
     private class DownloadTask(
         val id: Long,
         val url: String,
@@ -1346,9 +1355,18 @@ object AtlasDownloader {
     }
 
     private fun notifyCompleted(item: CompletedDownload) {
-        val cb = onDownloadCompleted ?: return
+        val cb = onDownloadCompleted
+        if (cb == null) {
+            pendingCompleted = item
+            return
+        }
         mainHandler.post {
-            runCatching { cb(item) }
+            val activeCb = onDownloadCompleted
+            if (activeCb == null) {
+                pendingCompleted = item
+            } else {
+                runCatching { activeCb(item) }
+            }
         }
     }
 

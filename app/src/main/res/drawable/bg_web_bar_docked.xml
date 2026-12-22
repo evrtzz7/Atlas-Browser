@@ -1,17 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Fundo escuro docked para sites Web (Via 7.6.1 - 65616.jpg) -->
     <item>
         <shape android:shape="rectangle">
-            <solid android:color="#121214" />
+            <solid android:color="@color/toolbar_bg" />
             <corners android:radius="0dp" />
         </shape>
     </item>
-    <!-- Borda superior sutil (1dp) -->
     <item android:gravity="top">
         <shape android:shape="rectangle">
             <size android:height="1dp" />
-            <solid android:color="#14FFFFFF" />
+            <solid android:color="@color/bar_hairline" />
         </shape>
     </item>
 </layer-list>
