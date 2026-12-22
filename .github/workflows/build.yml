@@ -54,7 +54,7 @@ jobs:
         run: |
           VERSION_CODE=$((GITHUB_RUN_NUMBER + 23))
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "Using versionCode=$VERSION_CODE (versionName=0.3.4)"
+          echo "Using versionCode=$VERSION_CODE (versionName=0.3.5)"
 
       - name: Build Release APK
         env:

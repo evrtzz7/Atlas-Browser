@@ -66,7 +66,7 @@ class DataHubActivity : AppCompatActivity() {
     private lateinit var tabHistory: TextView
     private lateinit var tabSavedPages: TextView
     private lateinit var btnHubEdit: TextView
-    private lateinit var btnHubAdd: ImageButton
+    private lateinit var btnHubAdd: TextView
     private lateinit var hubList: RecyclerView
     private lateinit var hubEmptyState: LinearLayout
     private lateinit var hubEmptyIcon: ImageView

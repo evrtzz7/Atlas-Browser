@@ -183,13 +183,18 @@ class DownloadsActivity : AppCompatActivity() {
     private fun buildFilterChips() {
         filterChipsContainer.removeAllViews()
         chipViews.clear()
-        val padH = dp(10)
-        for (cat in FilterCategory.entries) {
+        val padH = dp(12)
+        val padV = dp(4)
+        val chipGap = dp(6)
+        val chipHeight = dp(28)
+        for ((index, cat) in FilterCategory.entries.withIndex()) {
             val tv = TextView(this).apply {
                 text = cat.label
-                textSize = 13f
-                setPadding(padH, dp(6), padH, dp(6))
-                setBackgroundResource(resolveSelectableBg())
+                textSize = 12.5f
+                includeFontPadding = false
+                gravity = android.view.Gravity.CENTER
+                minHeight = chipHeight
+                setPadding(padH, padV, padH, padV)
                 setOnClickListener {
                     activeFilter = cat
                     updateChipStyles()
@@ -201,9 +206,12 @@ class DownloadsActivity : AppCompatActivity() {
                 tv,
                 LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
+                    chipHeight
                 ).apply {
                     gravity = android.view.Gravity.CENTER_VERTICAL
+                    if (index < FilterCategory.entries.lastIndex) {
+                        marginEnd = chipGap
+                    }
                 }
             )
         }
@@ -219,7 +227,7 @@ class DownloadsActivity : AppCompatActivity() {
             tv.setTextColor(if (isActive) activeColor else inactiveColor)
             tv.alpha = if (isActive) 1f else 0.78f
             if (isActive) {
-                tv.setBackgroundResource(R.drawable.bg_snackbar_via_dark)
+                tv.setBackgroundResource(R.drawable.bg_filter_chip_active)
             } else {
                 tv.setBackgroundResource(defaultBg)
             }
