@@ -77,6 +77,18 @@ object AtlasDownloader {
     }
     private val idGenerator = AtomicLong(System.currentTimeMillis())
     private val activeTasks = ConcurrentHashMap<Long, DownloadTask>()
+    private val activeBlobSessions = ConcurrentHashMap<Long, BlobSession>()
+
+    private class BlobSession(
+        val id: Long,
+        val filename: String,
+        val mimeType: String,
+        val totalExpected: Long,
+        val output: FinalOutput,
+        @Volatile var writtenBytes: Long = 0L,
+        @Volatile var lastUpdateMs: Long = 0L,
+        @Volatile var closed: Boolean = false
+    )
 
     data class CompletedDownload(
         val id: Long,
@@ -146,10 +158,7 @@ object AtlasDownloader {
 
         // 2) Mapeamento honesto para blob:, streams adaptativos e esquemas não suportados
         if (lower.startsWith("blob:")) {
-            toast(
-                appCtx,
-                "Link blob: não é baixável fora da página. Use o helper JS da aba ou salve pelo próprio site."
-            )
+            toast(appCtx, "Preparando captura blob: pela aba ativa...")
             return false
         }
 
@@ -283,6 +292,10 @@ object AtlasDownloader {
      */
     fun cancel(context: Context, id: Long): Boolean {
         val appCtx = context.applicationContext
+        activeBlobSessions[id]?.let {
+            abortBlobDownload(appCtx, id, "Download cancelado")
+            return true
+        }
         val task = activeTasks[id]
         val partFile = partFileFor(appCtx, id)
 
@@ -325,9 +338,8 @@ object AtlasDownloader {
     }
 
     /**
-     * Helper opcional para MainActivity converter uma `blob:` URL dentro do WebView em `data:` URI
-     * e entregar para um `@JavascriptInterface` (ex.: `window.AtlasBlobBridge.onBlobData(...)`).
-     * Não executa sozinho; veja `downloads_integration_patch.md`.
+     * Streaming chunked (384 KB por fatia) para `blob:` URIs de qualquer tamanho (incluindo > 15 MB).
+     * Verifica primeiro `window.__atlasBlobCache` caso a página já tenha chamado `revokeObjectURL`.
      */
     fun buildBlobDownloadJs(
         blobUrl: String,
@@ -342,28 +354,219 @@ object AtlasDownloader {
         return """
             (function() {
               var bridge = window[$safeBridge];
-              if (!bridge || typeof bridge.onBlobData !== 'function') { return; }
-              fetch($safeUrl)
-                .then(function(r) { return r.blob(); })
-                .then(function(blob) {
-                  if (blob.size > 15 * 1024 * 1024) {
-                    if (typeof bridge.onBlobError === 'function') bridge.onBlobError('Arquivo blob: muito grande para download em memória');
+              if (!bridge) { return; }
+              var url = $safeUrl;
+              var name = $safeName;
+              var hintMime = $safeMime;
+              function reportErr(msg) {
+                if (typeof bridge.onBlobError === 'function') bridge.onBlobError(String(msg || 'Erro desconhecido'));
+              }
+              function bytesToBase64(bytes) {
+                var binary = '';
+                var chunk = 0x8000;
+                for (var i = 0; i < bytes.length; i += chunk) {
+                  binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                }
+                return btoa(binary);
+              }
+              function streamBlob(blob) {
+                if (!blob) { reportErr('Blob vazio ou inacessível'); return; }
+                var resolvedMime = blob.type || hintMime || 'application/octet-stream';
+                if (typeof bridge.onBlobStart === 'function' &&
+                    typeof bridge.onBlobChunk === 'function' &&
+                    typeof bridge.onBlobEnd === 'function') {
+                  var sessionId = bridge.onBlobStart(name, resolvedMime, blob.size || -1);
+                  if (!sessionId || Number(sessionId) <= 0) {
+                    reportErr('Não foi possível iniciar o arquivo de destino');
                     return;
                   }
+                  var sliceSize = 384 * 1024;
+                  var offset = 0;
+                  function nextChunk() {
+                    if (offset >= blob.size) {
+                      bridge.onBlobEnd(sessionId);
+                      return;
+                    }
+                    var end = Math.min(offset + sliceSize, blob.size);
+                    blob.slice(offset, end).arrayBuffer().then(function(buf) {
+                      var b64 = bytesToBase64(new Uint8Array(buf));
+                      var ok = bridge.onBlobChunk(sessionId, b64);
+                      if (!ok) {
+                        reportErr('Falha ao gravar dados do blob');
+                        return;
+                      }
+                      offset = end;
+                      setTimeout(nextChunk, 0);
+                    }).catch(function(e) {
+                      if (typeof bridge.onBlobAbort === 'function') bridge.onBlobAbort(sessionId, String(e));
+                      else reportErr(e);
+                    });
+                  }
+                  nextChunk();
+                } else if (typeof bridge.onBlobData === 'function') {
                   var reader = new FileReader();
                   reader.onloadend = function() {
-                    bridge.onBlobData(reader.result || '', $safeName, blob.type || $safeMime);
+                    bridge.onBlobData(reader.result || '', name, resolvedMime);
                   };
-                  reader.onerror = function() {
-                    if (typeof bridge.onBlobError === 'function') bridge.onBlobError('Falha ao ler dados blob:');
-                  };
+                  reader.onerror = function() { reportErr('Falha ao ler dados blob:'); };
                   reader.readAsDataURL(blob);
-                })
-                .catch(function(e) {
-                  if (typeof bridge.onBlobError === 'function') bridge.onBlobError(String(e));
-                });
+                }
+              }
+              var cached = (window.__atlasBlobCache && window.__atlasBlobCache[url]) ? window.__atlasBlobCache[url] : null;
+              if (cached) {
+                streamBlob(cached);
+              } else {
+                fetch(url)
+                  .then(function(r) { return r.blob(); })
+                  .then(streamBlob)
+                  .catch(reportErr);
+              }
             })();
         """.trimIndent()
+    }
+
+    fun beginBlobDownload(
+        context: Context,
+        suggestedFilename: String?,
+        mimeType: String?,
+        totalSize: Long
+    ): Long {
+        val appCtx = context.applicationContext
+        val resolvedMime = normalizeMime(mimeType) ?: "application/octet-stream"
+        val ext = extensionForMime(resolvedMime)
+        val rawName = suggestedFilename?.trim()?.takeIf { it.isNotBlank() }
+            ?: "download_${System.currentTimeMillis()}.$ext"
+        val safeName = sanitizeFilename(ensureExtension(rawName, ext), resolvedMime)
+        val downloadId = nextDownloadId()
+        return try {
+            val out = openFinalOutput(appCtx, safeName, resolvedMime)
+            val session = BlobSession(
+                id = downloadId,
+                filename = safeName,
+                mimeType = resolvedMime,
+                totalExpected = totalSize,
+                output = out
+            )
+            activeBlobSessions[downloadId] = session
+            DownloadStore.record(
+                appCtx,
+                DownloadRecord(
+                    id = downloadId,
+                    filename = safeName,
+                    url = "blob:$resolvedMime;stream",
+                    mimeType = resolvedMime,
+                    sizeBytes = if (totalSize > 0L) totalSize else -1L,
+                    status = DownloadStatus.RUNNING,
+                    timestamp = System.currentTimeMillis(),
+                    downloadedBytes = 0L,
+                    localUri = ""
+                )
+            )
+            toast(appCtx, "Baixando: $safeName")
+            downloadId
+        } catch (e: Exception) {
+            toast(appCtx, "Erro ao iniciar blob: ${e.message ?: "falha de escrita"}")
+            -1L
+        }
+    }
+
+    fun appendBlobChunk(context: Context, sessionId: Long, base64Chunk: String): Boolean {
+        val session = activeBlobSessions[sessionId] ?: return false
+        if (session.closed) return false
+        val appCtx = context.applicationContext
+        return synchronized(session) {
+            if (session.closed) return@synchronized false
+            try {
+                val bytes = Base64.decode(base64Chunk, Base64.DEFAULT)
+                if (bytes.isNotEmpty()) {
+                    session.output.stream.write(bytes)
+                    session.writtenBytes += bytes.size.toLong()
+                    val now = System.currentTimeMillis()
+                    if (now - session.lastUpdateMs >= PROGRESS_INTERVAL_MS) {
+                        session.lastUpdateMs = now
+                        DownloadStore.updateProgress(
+                            ctx = appCtx,
+                            id = session.id,
+                            downloadedBytes = session.writtenBytes,
+                            totalBytes = if (session.totalExpected > 0L) session.totalExpected else -1L,
+                            status = DownloadStatus.RUNNING
+                        )
+                    }
+                }
+                true
+            } catch (e: Exception) {
+                abortBlobDownload(appCtx, sessionId, e.message)
+                false
+            }
+        }
+    }
+
+    fun finishBlobDownload(context: Context, sessionId: Long): Boolean {
+        val session = activeBlobSessions.remove(sessionId) ?: return false
+        val appCtx = context.applicationContext
+        return synchronized(session) {
+            if (session.closed) return@synchronized false
+            session.closed = true
+            try {
+                session.output.stream.flush()
+                session.output.stream.close()
+                finalizeMediaStoreEntry(appCtx, session.output.mediaUri)
+                val size = session.writtenBytes
+                val uriStr = session.output.uri.toString()
+                DownloadStore.updateProgress(
+                    ctx = appCtx,
+                    id = session.id,
+                    downloadedBytes = size,
+                    totalBytes = size,
+                    status = DownloadStatus.COMPLETED,
+                    localUri = uriStr,
+                    mimeType = session.mimeType
+                )
+                toast(appCtx, "Download concluído: ${session.filename}")
+                notifyCompleted(
+                    CompletedDownload(
+                        id = session.id,
+                        filename = session.filename,
+                        mimeType = session.mimeType,
+                        localUri = uriStr,
+                        sizeBytes = size
+                    )
+                )
+                true
+            } catch (e: Exception) {
+                cleanupOutput(appCtx, session.output.mediaUri, session.output.legacyFile)
+                DownloadStore.updateProgress(
+                    ctx = appCtx,
+                    id = session.id,
+                    downloadedBytes = session.writtenBytes,
+                    totalBytes = -1L,
+                    status = DownloadStatus.FAILED
+                )
+                toast(appCtx, "Falha ao finalizar blob: ${e.message ?: "erro"}")
+                false
+            }
+        }
+    }
+
+    fun abortBlobDownload(context: Context, sessionId: Long, reason: String? = null) {
+        val session = activeBlobSessions.remove(sessionId) ?: return
+        val appCtx = context.applicationContext
+        synchronized(session) {
+            if (session.closed) return
+            session.closed = true
+            runCatching { session.output.stream.close() }
+            cleanupOutput(appCtx, session.output.mediaUri, session.output.legacyFile)
+            DownloadStore.updateProgress(
+                ctx = appCtx,
+                id = session.id,
+                downloadedBytes = session.writtenBytes,
+                totalBytes = -1L,
+                status = DownloadStatus.FAILED
+            )
+            if (!reason.isNullOrBlank()) {
+                toast(appCtx, "Falha no download blob: $reason")
+            }
+        }
     }
 
     /**
@@ -783,6 +986,15 @@ object AtlasDownloader {
                 task.activeConn = c
                 responseCode = c.responseCode
 
+                runCatching {
+                    val setCookies = c.headerFields["Set-Cookie"]
+                    if (!setCookies.isNullOrEmpty()) {
+                        val cm = CookieManager.getInstance()
+                        for (sc in setCookies) {
+                            cm.setCookie(currentUrl, sc)
+                        }
+                    }
+                }
                 if (responseCode in listOf(301, 302, 303, 307, 308)) {
                     val loc = c.getHeaderField("Location")
                     c.disconnect()
@@ -838,6 +1050,15 @@ object AtlasDownloader {
             if (!serverName.isNullOrBlank() && task.contentDisposition.isNullOrBlank()) {
                 task.contentDisposition = serverCd
                 task.filename = sanitizeFilename(serverName, serverMime)
+                DownloadStore.updateProgress(
+                    ctx = appCtx,
+                    id = task.id,
+                    downloadedBytes = offset,
+                    totalBytes = -1L,
+                    status = DownloadStatus.RUNNING,
+                    mimeType = serverMime,
+                    filename = task.filename
+                )
             }
 
             val isPartial = responseCode == HttpURLConnection.HTTP_PARTIAL && offset > 0L
@@ -912,18 +1133,33 @@ object AtlasDownloader {
         val legacyFile: File?
     )
 
+    private fun resolveMediaStoreMime(filename: String, requestedMime: String): String {
+        val lower = filename.lowercase(Locale.ROOT)
+        return when {
+            lower.endsWith(".apk") -> "application/vnd.android.package-archive"
+            lower.endsWith(".xapk") || lower.endsWith(".apkm") || lower.endsWith(".bin") -> "application/octet-stream"
+            else -> requestedMime
+        }
+    }
+
     private fun openFinalOutput(appCtx: Context, filename: String, mimeType: String): FinalOutput {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val safeMime = resolveMediaStoreMime(filename, mimeType)
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, filename)
-                put(MediaStore.Downloads.MIME_TYPE, mimeType)
+                put(MediaStore.Downloads.MIME_TYPE, safeMime)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
             val uri = appCtx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 ?: throw IllegalStateException("Não foi possível criar o arquivo em Downloads")
-            val os = appCtx.contentResolver.openOutputStream(uri)
-                ?: throw IllegalStateException("Não foi possível abrir o arquivo para escrita")
+            val os = try {
+                appCtx.contentResolver.openOutputStream(uri)
+                    ?: throw IllegalStateException("Não foi possível abrir o arquivo para escrita")
+            } catch (e: Exception) {
+                runCatching { appCtx.contentResolver.delete(uri, null, null) }
+                throw e
+            }
             FinalOutput(stream = os, uri = uri, mediaUri = uri, legacyFile = null)
         } else {
             val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
@@ -947,7 +1183,10 @@ object AtlasDownloader {
             val doneValues = ContentValues().apply {
                 put(MediaStore.Downloads.IS_PENDING, 0)
             }
-            appCtx.contentResolver.update(mediaUri, doneValues, null, null)
+            val updated = appCtx.contentResolver.update(mediaUri, doneValues, null, null)
+            if (updated <= 0) {
+                runCatching { appCtx.contentResolver.update(mediaUri, doneValues, null, null) }
+            }
         }
     }
 
@@ -968,7 +1207,6 @@ object AtlasDownloader {
         val noPath = normalized
             .replace('\\', '/')
             .substringAfterLast('/')
-            .replace("..", "_")
         val cleaned = noPath
             .replace(Regex("[\\\\/:*?\"<>|\\u0000-\\u001F\\u007F]"), "_")
             .replace(Regex("\\s+"), " ")

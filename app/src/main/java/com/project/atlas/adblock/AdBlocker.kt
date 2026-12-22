@@ -102,10 +102,7 @@ object AdBlocker {
         if (normPage != null && matchesDomainSet(normPage, snap.whitelist)) return false
         val blocked = matchesDomainSet(target, snap.blockedDomains)
         if (blocked) {
-            val total = globalBlockedCount.incrementAndGet()
-            if (total % 10L == 0L) {
-                statsPrefs?.edit()?.putLong(KEY_TOTAL_BLOCKED, total)?.apply()
-            }
+            globalBlockedCount.incrementAndGet()
             if (!tabId.isNullOrEmpty()) {
                 perTabBlockedCount.computeIfAbsent(tabId) { AtomicInteger(0) }.incrementAndGet()
             }

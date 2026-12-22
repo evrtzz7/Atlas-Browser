@@ -115,13 +115,15 @@ object DownloadStore {
         totalBytes: Long,
         status: DownloadStatus,
         localUri: String? = null,
-        mimeType: String? = null
+        mimeType: String? = null,
+        filename: String? = null
     ) {
         val list = load(ctx)
         val idx = list.indexOfFirst { it.id == id }
         if (idx < 0) return
         val cur = list[idx]
         list[idx] = cur.copy(
+            filename = filename?.takeIf { it.isNotBlank() } ?: cur.filename,
             downloadedBytes = downloadedBytes,
             sizeBytes = if (totalBytes > 0L) totalBytes else cur.sizeBytes,
             status = status,

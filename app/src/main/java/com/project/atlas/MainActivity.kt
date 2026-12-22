@@ -127,6 +127,132 @@ import kotlin.math.abs
 class MainActivity : AppCompatActivity() {
 
     companion object {
+        private const val BLOB_INTERCEPTOR_JS = """
+            (function() {
+              if (window.__atlasBlobHookInstalled) return;
+              window.__atlasBlobHookInstalled = true;
+              window.__atlasBlobCache = window.__atlasBlobCache || Object.create(null);
+
+              var origCreate = URL.createObjectURL;
+              if (typeof origCreate === 'function') {
+                URL.createObjectURL = function(obj) {
+                  var u = origCreate.call(URL, obj);
+                  try {
+                    if (obj && typeof Blob !== 'undefined' && obj instanceof Blob) {
+                      window.__atlasBlobCache[u] = obj;
+                    }
+                  } catch (e) {}
+                  return u;
+                };
+              }
+
+              var origRevoke = URL.revokeObjectURL;
+              if (typeof origRevoke === 'function') {
+                URL.revokeObjectURL = function(u) {
+                  setTimeout(function() {
+                    try { delete window.__atlasBlobCache[u]; } catch (e) {}
+                    try { origRevoke.call(URL, u); } catch (e) {}
+                  }, 60000);
+                };
+              }
+
+              function bytesToBase64(bytes) {
+                var binary = '';
+                var chunk = 0x8000;
+                for (var i = 0; i < bytes.length; i += chunk) {
+                  binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+                }
+                return btoa(binary);
+              }
+
+              function streamToBridge(blob, filename, fallbackMime) {
+                var bridge = window.AtlasBlobBridge;
+                if (!bridge) return false;
+                var mime = (blob && blob.type) ? blob.type : (fallbackMime || 'application/octet-stream');
+                if (typeof bridge.onBlobStart === 'function' &&
+                    typeof bridge.onBlobChunk === 'function' &&
+                    typeof bridge.onBlobEnd === 'function') {
+                  var sessionId = bridge.onBlobStart(filename || '', mime, blob.size || -1);
+                  if (!sessionId || Number(sessionId) <= 0) {
+                    if (typeof bridge.onBlobError === 'function') bridge.onBlobError('Falha ao criar arquivo de destino');
+                    return true;
+                  }
+                  var sliceSize = 384 * 1024;
+                  var offset = 0;
+                  function pump() {
+                    if (offset >= blob.size) {
+                      bridge.onBlobEnd(sessionId);
+                      return;
+                    }
+                    var end = Math.min(offset + sliceSize, blob.size);
+                    blob.slice(offset, end).arrayBuffer().then(function(buf) {
+                      var ok = bridge.onBlobChunk(sessionId, bytesToBase64(new Uint8Array(buf)));
+                      if (!ok) return;
+                      offset = end;
+                      setTimeout(pump, 0);
+                    }).catch(function(err) {
+                      if (typeof bridge.onBlobAbort === 'function') bridge.onBlobAbort(sessionId, String(err));
+                      else if (typeof bridge.onBlobError === 'function') bridge.onBlobError(String(err));
+                    });
+                  }
+                  pump();
+                  return true;
+                }
+                return false;
+              }
+
+              function interceptAnchor(a) {
+                if (!a) return false;
+                var href = a.getAttribute('href') || a.href || '';
+                if (!href) return false;
+                var lower = href.toLowerCase();
+                var isBlob = lower.indexOf('blob:') === 0;
+                var isData = lower.indexOf('data:') === 0 && a.hasAttribute('download');
+                if (!isBlob && !isData) return false;
+                var bridge = window.AtlasBlobBridge;
+                if (!bridge) return false;
+                var fname = a.getAttribute('download') || '';
+                if (isData) {
+                  if (typeof bridge.onBlobData === 'function') {
+                    bridge.onBlobData(href, fname, '');
+                    return true;
+                  }
+                  return false;
+                }
+                var cached = window.__atlasBlobCache && window.__atlasBlobCache[href];
+                if (cached) {
+                  return streamToBridge(cached, fname, cached.type || '');
+                }
+                fetch(href).then(function(r) { return r.blob(); }).then(function(blob) {
+                  streamToBridge(blob, fname, blob.type || '');
+                }).catch(function(err) {
+                  if (typeof bridge.onBlobError === 'function') bridge.onBlobError(String(err));
+                });
+                return true;
+              }
+
+              var origClick = HTMLAnchorElement.prototype.click;
+              HTMLAnchorElement.prototype.click = function() {
+                try {
+                  if (interceptAnchor(this)) return;
+                } catch (e) {}
+                return origClick.apply(this, arguments);
+              };
+
+              document.addEventListener('click', function(e) {
+                try {
+                  var el = e.target;
+                  while (el && el.tagName !== 'A') el = el.parentElement;
+                  if (el && interceptAnchor(el)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }
+                } catch (err) {}
+              }, true);
+            })();
+        """
+
+
         const val EXTRA_OPEN_APPEARANCE_EDITOR = "open_appearance_editor"
     }
 
@@ -233,11 +359,15 @@ class MainActivity : AppCompatActivity() {
         if (!playUrl.isNullOrBlank()) loadInCurrentTab(playUrl)
     }
 
+    private var pendingDataHubUrl: Boolean = false
+    private var defaultUserAgentCache: String? = null
+
     private val dataHubLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val url = result.data?.getStringExtra(DataHubActivity.EXTRA_OPEN_URL)
         if (!url.isNullOrBlank()) {
+            pendingDataHubUrl = true
             val openInNewTab = result.data?.getBooleanExtra(DataHubActivity.EXTRA_OPEN_IN_NEW_TAB, false) == true
             if (openInNewTab) {
                 createTab(url, incognito = false, switchTo = true)
@@ -385,18 +515,27 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         AtlasDownloader.onDownloadCompleted = downloadCompletedListener
+        val skipHeavyRefresh = pendingDataHubUrl
+        pendingDataHubUrl = false
         if (customView == null) {
             applyOrientation()
-            applyToolbarPreferences()
+            if (!skipHeavyRefresh) {
+                applyToolbarPreferences()
+            }
         } else {
             hideSystemBarsForFullscreen()
         }
-        refreshWallpaper()
+        if (!skipHeavyRefresh) {
+            refreshWallpaper()
+        }
         refreshSystemGestureExclusion()
         applyTabLifecycleState(currentTab(), pauseInactive = true)
     }
 
     override fun onPause() {
+        if (AtlasDownloader.onDownloadCompleted === downloadCompletedListener) {
+            AtlasDownloader.onDownloadCompleted = null
+        }
         super.onPause()
         resetBarSwipe()
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
@@ -584,12 +723,19 @@ class MainActivity : AppCompatActivity() {
     private val downloadCompletedListener: (AtlasDownloader.CompletedDownload) -> Unit = { done ->
         if (!isFinishing && !isDestroyed) {
             val root = findViewById<View>(R.id.rootContainer)
-            val isPkg = AtlasDownloader.isInstallablePackage(done.filename, done.mimeType)
-            val actionLabel = if (isPkg) "INSTALAR" else "ABRIR"
-            val sb = Snackbar.make(root, "Concluído: ${done.filename}", Snackbar.LENGTH_LONG)
-                .setAction(actionLabel) {
-                    AtlasDownloader.openOrInstall(this, done.localUri, done.filename, done.mimeType)
+            val sb = Snackbar.make(root, "Download concluído: ${done.filename}", Snackbar.LENGTH_LONG)
+                .setAction("VISUALIZAR") {
+                    startActivity(Intent(this, DownloadsActivity::class.java))
                 }
+                .setActionTextColor(Color.parseColor("#FFFFFF"))
+            if (::unifiedBar.isInitialized && unifiedBar.visibility == View.VISIBLE) {
+                sb.anchorView = unifiedBar
+            }
+            sb.view.setBackgroundResource(R.drawable.bg_snackbar_via_dark)
+            sb.view.findViewById<TextView>(com.google.android.material.R.id.snackbar_text)?.apply {
+                setTextColor(Color.parseColor("#F5F5F7"))
+                maxLines = 2
+            }
             sb.show()
         }
     }
@@ -1235,7 +1381,9 @@ class MainActivity : AppCompatActivity() {
         s.allowContentAccess = true
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            s.offscreenPreRaster = true
+            val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            val enablePreRaster = am != null && !am.isLowRamDevice && am.memoryClass >= 256
+            s.offscreenPreRaster = enablePreRaster
         }
         val initialSite = SiteSettingsStore.resolve(this, tab.url)
         tab.resolvedSiteSettings = initialSite
@@ -1246,8 +1394,11 @@ class MainActivity : AppCompatActivity() {
         }
         applyUserAgent(wv, resolveEffectiveDesktopMode(tab, initialSite))
 
-        if (AppSettings.webrtcBlock(this) && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            if (AppSettings.webrtcBlock(this)) {
+                runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
+            }
+            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, BLOB_INTERCEPTOR_JS, setOf("*")) }
         }
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, AppSettings.thirdPartyCookies(this) && !tab.isPrivate)
@@ -1278,24 +1429,26 @@ class MainActivity : AppCompatActivity() {
                 contentDisposition = contentDisposition,
                 mimeType = mimeType,
                 contentLength = contentLength,
-                referer = tab.url
+                referer = tab.url,
+                sourceWebView = wv
             )
         }
 
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                val reqUrl = request?.url?.toString() ?: return null
+                val reqUri = request?.url ?: return null
+                val reqUrl = reqUri.toString()
+                val reqHost = reqUri.host
                 val mainUrl = tab.url
-                val reqHost = UrlUtils.extractHost(reqUrl)
-                val pageHost = UrlUtils.extractHost(mainUrl)
+                val pageHost = tab.host.ifEmpty { UrlUtils.extractHost(mainUrl).orEmpty() }
                 val resolved = if (request.isForMainFrame) {
                     SiteSettingsStore.resolve(this@MainActivity, reqUrl).also { tab.resolvedSiteSettings = it }
                 } else {
                     tab.resolvedSiteSettings ?: SiteSettingsStore.resolve(this@MainActivity, mainUrl).also { tab.resolvedSiteSettings = it }
                 }
-                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost, request.isForMainFrame, tab.id)
+                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost.ifEmpty { null }, request.isForMainFrame, tab.id)
                 NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"])
-                if (!blocked && tab == currentTab()) {
+                if (!blocked && tab.id == tabs.getOrNull(currentIndex)?.id) {
                     scheduleDetectorPillUpdate()
                 }
                 if (blocked) return AdBlocker.emptyResponse()
@@ -1330,6 +1483,7 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 val target = url.orEmpty()
                 tab.url = target
+                tab.host = UrlUtils.extractHost(target).orEmpty()
                 tab.isLoading = true
                 val resolved = SiteSettingsStore.resolve(this@MainActivity, target)
                 tab.resolvedSiteSettings = resolved
@@ -1337,7 +1491,7 @@ class MainActivity : AppCompatActivity() {
                 if (view != null) applyUserAgent(view, resolveEffectiveDesktopMode(tab, resolved))
                 AdBlocker.resetTabCounter(tab.id)
                 NetworkLogStore.clearTab(tab.id)
-                if (tab == currentTab()) updateChrome()
+                if (tab == currentTab()) updateChrome(layoutChanged = false)
                 if (AppSettings.webrtcBlock(this@MainActivity)) {
                     view?.evaluateJavascript(PrivacyScripts.WEBRTC_BLOCK_JS, null)
                 }
@@ -1350,6 +1504,7 @@ class MainActivity : AppCompatActivity() {
                 tab.title = view?.title?.ifBlank { target } ?: target
                 if (view != null && AppSettings.jsEnabled(this@MainActivity)) {
                     view.evaluateJavascript(PrivacyScripts.MEDIA_DETECTOR_JS, null)
+                    view.evaluateJavascript(BLOB_INTERCEPTOR_JS, null)
                 }
                 if (!tab.isPrivate && target.startsWith("http")) {
                     Store.addHistory(this@MainActivity, tab.title, target)
@@ -1372,7 +1527,7 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 }
-                if (tab == currentTab()) updateChrome()
+                if (tab == currentTab()) updateChrome(layoutChanged = false)
             }
 
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
@@ -1704,17 +1859,20 @@ class MainActivity : AppCompatActivity() {
         } else {
             homeView.visibility = View.GONE
             webContainer.visibility = View.VISIBLE
-            (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
-            webContainer.addView(
-                tab.webView,
-                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-            )
+            if (tab.webView.parent !== webContainer) {
+                (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
+                webContainer.addView(
+                    tab.webView,
+                    FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+                )
+            }
+            tab.host = UrlUtils.extractHost(url).orEmpty()
             tab.webView.loadUrl(url)
         }
         updateChrome()
     }
 
-    private fun updateChrome() {
+    private fun updateChrome(layoutChanged: Boolean = false) {
         val tab = currentTab()
         updateTabCount()
         if (tab == null || tab.url == UrlUtils.HOME_URL) {
@@ -1741,7 +1899,9 @@ class MainActivity : AppCompatActivity() {
                 adblockCountBadge.visibility = View.GONE
             }
         }
-        applyToolbarPreferences()
+        if (layoutChanged) {
+            applyToolbarPreferences()
+        }
         updateDetectorPill()
     }
 
@@ -2009,9 +2169,15 @@ class MainActivity : AppCompatActivity() {
     ): Boolean = tab.desktopOverride ?: resolved.desktopMode
 
     private fun applyUserAgent(wv: WebView, desktop: Boolean) {
-        wv.settings.userAgentString = if (desktop) AppSettings.DESKTOP_UA else {
+        val targetUa = if (desktop) AppSettings.DESKTOP_UA else {
+            val baseUa = defaultUserAgentCache ?: runCatching { WebSettings.getDefaultUserAgent(this) }.getOrNull().orEmpty().also {
+                if (it.isNotEmpty()) defaultUserAgentCache = it
+            }
             val preset = AppSettings.uaPreset(this)
-            BrowserTools.resolveUserAgent(preset, AppSettings.customUa(this), WebSettings.getDefaultUserAgent(this))
+            BrowserTools.resolveUserAgent(preset, AppSettings.customUa(this), baseUa)
+        }
+        if (wv.settings.userAgentString != targetUa) {
+            wv.settings.userAgentString = targetUa
         }
     }
 
@@ -2414,7 +2580,8 @@ class MainActivity : AppCompatActivity() {
         contentDisposition: String?,
         mimeType: String?,
         contentLength: Long,
-        referer: String?
+        referer: String?,
+        sourceWebView: WebView? = null
     ) {
         if (isFinishing || isDestroyed) return
         val fileName = AtlasDownloader.parseContentDisposition(contentDisposition)
@@ -2428,45 +2595,53 @@ class MainActivity : AppCompatActivity() {
         } else {
             "Tamanho desconhecido"
         }
-        val message = "$fileName\n\nTamanho do arquivo: $sizeLine"
+        val isBlob = url.lowercase(java.util.Locale.ROOT).startsWith("blob:")
+        val metaLine = if (isBlob) "Arquivo gerado pela página · $sizeLine" else sizeLine
+
+        val view = layoutInflater.inflate(R.layout.dialog_download_confirm, null)
+        view.findViewById<TextView>(R.id.dlConfirmFilename).text = fileName
+        view.findViewById<TextView>(R.id.dlConfirmMeta).text = metaLine
 
         val dialog = MaterialAlertDialogBuilder(this)
-            .setTitle("Deseja baixar este arquivo?")
-            .setMessage(message)
-            .setNeutralButton("Copiar link") { _, _ ->
-                copyText(url)
-                Toast.makeText(this, "Link copiado com sucesso", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Cancelar", null)
-            .setPositiveButton("OK") { _, _ ->
-                if (url.lowercase(java.util.Locale.ROOT).startsWith("blob:")) {
-                    val activeWv = currentTab()?.webView
-                    if (activeWv != null) {
-                        Toast.makeText(this, "Preparando download: $fileName", Toast.LENGTH_SHORT).show()
-                        val js = AtlasDownloader.buildBlobDownloadJs(
-                            blobUrl = url,
-                            suggestedFilename = fileName,
-                            mimeType = mimeType
-                        )
-                        activeWv.evaluateJavascript(js, null)
-                    } else {
-                        Toast.makeText(this, "Aba inativa para baixar link blob:", Toast.LENGTH_SHORT).show()
-                    }
-                } else {
-                    AtlasDownloader.start(
-                        context = this,
-                        rawUrl = url,
-                        suggestedFilename = fileName,
-                        mimeType = mimeType,
-                        userAgent = userAgent,
-                        referer = referer,
-                        contentDisposition = contentDisposition
-                    )
-                }
-            }
+            .setView(view)
             .create()
+        dialog.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
 
-        dialog.window?.setBackgroundDrawableResource(R.drawable.bg_dialog_via_dark)
+        view.findViewById<TextView>(R.id.dlConfirmCopy).setOnClickListener {
+            copyText(url)
+            Toast.makeText(this, "Link copiado", Toast.LENGTH_SHORT).show()
+            dialog.dismiss()
+        }
+        view.findViewById<TextView>(R.id.dlConfirmCancel).setOnClickListener {
+            dialog.dismiss()
+        }
+        view.findViewById<TextView>(R.id.dlConfirmOk).setOnClickListener {
+            dialog.dismiss()
+            if (isBlob) {
+                val targetWv = sourceWebView ?: currentTab()?.webView
+                if (targetWv != null) {
+                    Toast.makeText(this, "Capturando download: $fileName", Toast.LENGTH_SHORT).show()
+                    val js = AtlasDownloader.buildBlobDownloadJs(
+                        blobUrl = url,
+                        suggestedFilename = fileName,
+                        mimeType = mimeType
+                    )
+                    targetWv.evaluateJavascript(js, null)
+                } else {
+                    Toast.makeText(this, "Aba inativa para baixar link blob:", Toast.LENGTH_SHORT).show()
+                }
+            } else {
+                AtlasDownloader.start(
+                    context = this,
+                    rawUrl = url,
+                    suggestedFilename = fileName,
+                    mimeType = mimeType,
+                    userAgent = userAgent,
+                    referer = referer,
+                    contentDisposition = contentDisposition
+                )
+            }
+        }
         dialog.show()
     }
 
@@ -3173,6 +3348,32 @@ class MainActivity : AppCompatActivity() {
 
     private class AtlasBlobBridge(private val activity: MainActivity) {
         @JavascriptInterface
+        fun onBlobStart(suggestedFilename: String?, mimeType: String?, totalSize: Long): Long {
+            return AtlasDownloader.beginBlobDownload(
+                context = activity.applicationContext,
+                suggestedFilename = suggestedFilename,
+                mimeType = mimeType,
+                totalSize = totalSize
+            )
+        }
+
+        @JavascriptInterface
+        fun onBlobChunk(sessionId: Long, base64Chunk: String?): Boolean {
+            val chunk = base64Chunk ?: return false
+            return AtlasDownloader.appendBlobChunk(activity.applicationContext, sessionId, chunk)
+        }
+
+        @JavascriptInterface
+        fun onBlobEnd(sessionId: Long): Boolean {
+            return AtlasDownloader.finishBlobDownload(activity.applicationContext, sessionId)
+        }
+
+        @JavascriptInterface
+        fun onBlobAbort(sessionId: Long, reason: String?) {
+            AtlasDownloader.abortBlobDownload(activity.applicationContext, sessionId, reason)
+        }
+
+        @JavascriptInterface
         fun onBlobData(dataUrl: String?, suggestedFilename: String?, mimeType: String?) {
             val safeData = dataUrl.orEmpty()
             if (safeData.isBlank()) {
@@ -3394,8 +3595,18 @@ class MainActivity : AppCompatActivity() {
                     "open_new_tab" -> if (extra.isNotBlank()) createTab(extra, incognito = false, switchTo = true)
                     "view_image" -> if (extra.isNotBlank()) loadInCurrentTab(extra)
                     "save_image", "download_image" -> if (extra.isNotBlank()) {
-                        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(extra).lowercase()) ?: "image/*"
-                        BrowserTools.enqueueMediaDownload(this, extra, mime, currentTab()?.webView?.settings?.userAgentString, currentTab()?.url)
+                        val tab = currentTab()
+                        if (extra.lowercase(java.util.Locale.ROOT).startsWith("blob:") && tab != null) {
+                            val js = AtlasDownloader.buildBlobDownloadJs(
+                                blobUrl = extra,
+                                suggestedFilename = "imagem_${System.currentTimeMillis()}",
+                                mimeType = "image/*"
+                            )
+                            tab.webView.evaluateJavascript(js, null)
+                        } else {
+                            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(MimeTypeMap.getFileExtensionFromUrl(extra).lowercase()) ?: "image/*"
+                            BrowserTools.enqueueMediaDownload(this, extra, mime, tab?.webView?.settings?.userAgentString, tab?.url)
+                        }
                     }
                     "copy_link", "copy_image", "copy_link_text" -> if (extra.isNotBlank()) copyText(extra)
                     "share_image", "share" -> BrowserTools.shareUrl(this, currentTab()?.title, extra.ifBlank { currentTab()?.url })

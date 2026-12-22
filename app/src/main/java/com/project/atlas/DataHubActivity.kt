@@ -82,10 +82,11 @@ class DataHubActivity : AppCompatActivity() {
     private var query = ""
     private var currentEntries: List<HubEntry> = emptyList()
     private val selectedIds = LinkedHashSet<String>()
+    private var returningUrl = false
 
     override fun onPause() {
         super.onPause()
-        Store.flushPending()
+        if (!returningUrl) Store.flushPending()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -394,13 +395,16 @@ class DataHubActivity : AppCompatActivity() {
             .show()
     }
 
+    @Suppress("DEPRECATION")
     private fun returnUrlAndFinish(url: String, openInNewTab: Boolean = false) {
+        returningUrl = true
         val data = Intent().apply {
             putExtra(EXTRA_OPEN_URL, url)
             putExtra(EXTRA_OPEN_IN_NEW_TAB, openInNewTab)
         }
         setResult(Activity.RESULT_OK, data)
         finish()
+        overridePendingTransition(0, 0)
     }
 
     private class HubAdapter(

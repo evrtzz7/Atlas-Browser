@@ -213,9 +213,16 @@ class DownloadsActivity : AppCompatActivity() {
     private fun updateChipStyles() {
         val activeColor = ContextCompat.getColor(this, R.color.text_primary)
         val inactiveColor = ContextCompat.getColor(this, R.color.text_secondary)
+        val defaultBg = resolveSelectableBg()
         for ((cat, tv) in chipViews) {
-            tv.setTextColor(if (cat == activeFilter) activeColor else inactiveColor)
-            tv.alpha = if (cat == activeFilter) 1f else 0.72f
+            val isActive = cat == activeFilter
+            tv.setTextColor(if (isActive) activeColor else inactiveColor)
+            tv.alpha = if (isActive) 1f else 0.78f
+            if (isActive) {
+                tv.setBackgroundResource(R.drawable.bg_snackbar_via_dark)
+            } else {
+                tv.setBackgroundResource(defaultBg)
+            }
         }
     }
 
@@ -259,6 +266,9 @@ class DownloadsActivity : AppCompatActivity() {
                 } else {
                     showItemMenu(record, anchor)
                 }
+            },
+            onActionClick = { record ->
+                openDownload(record)
             }
         )
         recycler.adapter = adapter
@@ -761,7 +771,8 @@ class DownloadsActivity : AppCompatActivity() {
     private inner class DownloadsAdapter(
         private val onItemClick: (DownloadRecord, View) -> Unit,
         private val onItemLongClick: (DownloadRecord, View) -> Unit,
-        private val onIconClick: (DownloadRecord, View) -> Unit
+        private val onIconClick: (DownloadRecord, View) -> Unit,
+        private val onActionClick: (DownloadRecord) -> Unit
     ) : RecyclerView.Adapter<DownloadsAdapter.VH>() {
 
         inner class VH(v: View) : RecyclerView.ViewHolder(v) {
@@ -770,6 +781,7 @@ class DownloadsActivity : AppCompatActivity() {
             val icon: ImageView = v.findViewById(R.id.downloadIcon)
             val filename: TextView = v.findViewById(R.id.downloadFilename)
             val meta: TextView = v.findViewById(R.id.downloadMeta)
+            val actionBtn: TextView = v.findViewById(R.id.btnDownloadRowAction)
             val selectCircle: View = v.findViewById(R.id.downloadSelectCircle)
         }
 
@@ -798,8 +810,17 @@ class DownloadsActivity : AppCompatActivity() {
                     if (isEditMode) {
                         holder.selectCircle.visibility = View.VISIBLE
                         holder.selectCircle.isSelected = recordKey(rec) in selectedKeys
+                        holder.actionBtn.visibility = View.GONE
                     } else {
                         holder.selectCircle.visibility = View.GONE
+                        if (rec.status == DownloadStatus.COMPLETED) {
+                            val isApk = AtlasDownloader.isInstallablePackage(rec.filename, rec.mimeType)
+                            holder.actionBtn.text = if (isApk) "Instalar" else "Abrir"
+                            holder.actionBtn.visibility = View.VISIBLE
+                            holder.actionBtn.setOnClickListener { onActionClick(rec) }
+                        } else {
+                            holder.actionBtn.visibility = View.GONE
+                        }
                     }
 
                     holder.icon.setOnClickListener { onIconClick(rec, holder.icon) }

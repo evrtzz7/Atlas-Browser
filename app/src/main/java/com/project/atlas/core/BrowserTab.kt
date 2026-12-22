@@ -11,9 +11,12 @@ class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
     val openerTabId: String? = null
 ) {
+    @Volatile
     var title: String = "Atlas"
+    @Volatile
     var url: String = UrlUtils.HOME_URL
     var readerMode: Boolean = false
+    @Volatile
     var isLoading: Boolean = false
     @Volatile
     var host: String = ""
