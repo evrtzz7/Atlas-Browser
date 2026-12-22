@@ -346,6 +346,10 @@ object AtlasDownloader {
               fetch($safeUrl)
                 .then(function(r) { return r.blob(); })
                 .then(function(blob) {
+                  if (blob.size > 15 * 1024 * 1024) {
+                    if (typeof bridge.onBlobError === 'function') bridge.onBlobError('Arquivo blob: muito grande para download em memória');
+                    return;
+                  }
                   var reader = new FileReader();
                   reader.onloadend = function() {
                     bridge.onBlobData(reader.result || '', $safeName, blob.type || $safeMime);
@@ -1098,6 +1102,8 @@ object AtlasDownloader {
             .replace("'", "\\'")
             .replace("\r", "\\r")
             .replace("\n", "\\n")
+            .replace("\u2028", "\\u2028")
+            .replace("\u2029", "\\u2029")
         return "'$escaped'"
     }
 
@@ -1112,8 +1118,6 @@ object AtlasDownloader {
         val lowerName = filename.lowercase(Locale.ROOT)
         val lowerMime = mimeType.orEmpty().lowercase(Locale.ROOT)
         return lowerName.endsWith(".apk") ||
-            lowerName.endsWith(".xapk") ||
-            lowerName.endsWith(".apkm") ||
             lowerMime == "application/vnd.android.package-archive"
     }
 
@@ -1162,13 +1166,15 @@ object AtlasDownloader {
             return
         }
 
+        val cleanMime = mimeType?.substringBefore(';')?.trim()
         val resolvedMime = when {
             isApk -> "application/vnd.android.package-archive"
-            !mimeType.isNullOrBlank() && mimeType != "application/octet-stream" -> mimeType
+            !cleanMime.isNullOrBlank() && cleanMime != "application/octet-stream" -> cleanMime
             else -> {
                 val ext = lowerName.substringAfterLast('.', missingDelimiterValue = "")
-                if (ext.isNotBlank()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
-            } ?: "*/*"
+                val guessed = if (ext.isNotBlank()) MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) else null
+                guessed ?: "*/*"
+            }
         }
 
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {

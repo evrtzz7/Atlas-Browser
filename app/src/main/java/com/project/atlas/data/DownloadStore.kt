@@ -212,4 +212,8 @@ object DownloadStore {
         cache = mutableListOf()
         save(ctx, emptyList())
     }
+
+    fun invalidateCache() {
+        cache = null
+    }
 }

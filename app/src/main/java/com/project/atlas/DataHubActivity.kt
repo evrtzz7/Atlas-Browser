@@ -83,6 +83,11 @@ class DataHubActivity : AppCompatActivity() {
     private var currentEntries: List<HubEntry> = emptyList()
     private val selectedIds = LinkedHashSet<String>()
 
+    override fun onPause() {
+        super.onPause()
+        Store.flushPending()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_data_hub)
@@ -158,7 +163,7 @@ class DataHubActivity : AppCompatActivity() {
                 .setPositiveButton(R.string.delete) { _, _ ->
                     when (activeTab) {
                         TAB_BOOKMARKS -> selectedIds.forEach { Store.removeBookmark(this, it) }
-                        TAB_HISTORY -> selectedIds.forEach { Store.removeHistory(this, it) }
+                        TAB_HISTORY -> selectedIds.forEach { Store.removeHistoryItem(this, it) }
                         TAB_SAVED -> selectedIds.forEach { path -> runCatching { File(path).delete() } }
                     }
                     selectedIds.clear()
@@ -305,7 +310,7 @@ class DataHubActivity : AppCompatActivity() {
     private fun deleteSingle(entry: HubEntry) {
         when (activeTab) {
             TAB_BOOKMARKS -> Store.removeBookmark(this, entry.id)
-            TAB_HISTORY -> Store.removeHistory(this, entry.id)
+            TAB_HISTORY -> Store.removeHistoryItem(this, entry.id)
             TAB_SAVED -> runCatching { File(entry.id).delete() }
         }
         renderList()
@@ -371,10 +376,19 @@ class DataHubActivity : AppCompatActivity() {
             .setView(box)
             .setNegativeButton(R.string.cancel, null)
             .setPositiveButton(R.string.save) { _, _ ->
-                val url = UrlUtils.normalizeUserInput(urlIn.text.toString())
-                if (url.startsWith("http")) {
-                    Store.addBookmark(this, titleIn.text.toString(), url, folderIn.text.toString())
+                val url = UrlUtils.normalizeShortcutUrl(urlIn.text.toString())
+                if (url != null) {
+                    if (!Store.isBookmarked(this, url)) {
+                        Store.toggleBookmark(
+                            this,
+                            titleIn.text.toString(),
+                            url,
+                            folderIn.text.toString()
+                        )
+                    }
                     renderList()
+                } else {
+                    Toast.makeText(this, "URL inválida", Toast.LENGTH_SHORT).show()
                 }
             }
             .show()

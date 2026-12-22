@@ -746,9 +746,7 @@ class DownloadsActivity : AppCompatActivity() {
         prefs.edit().putString("records", kept.toString()).apply()
         // Força recarga do cache em memória do DownloadStore? Vide nota em eng1_report.md.
         runCatching {
-            val cacheField = DownloadStore.javaClass.getDeclaredField("cache")
-            cacheField.isAccessible = true
-            cacheField.set(DownloadStore, null)
+            DownloadStore.invalidateCache()
         }
     }
 

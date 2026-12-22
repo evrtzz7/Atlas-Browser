@@ -27,3 +27,15 @@
     public <init>(android.content.Context, android.util.AttributeSet);
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
+
+# Explicit keep for WebView JavascriptInterface bridges
+-keep class com.project.atlas.MainActivity$AtlasJsBridge { *; }
+-keep class com.project.atlas.MainActivity$AtlasBlobBridge { *; }
+
+# Keep PopupMenu reflection used for showing icons
+-keepclassmembers class androidx.appcompat.widget.PopupMenu {
+    androidx.appcompat.view.menu.MenuPopupHelper mPopup;
+}
+-keepclassmembers class androidx.appcompat.view.menu.MenuPopupHelper {
+    public void setForceShowIcon(boolean);
+}
