@@ -16,10 +16,6 @@ object PrivacyScripts {
         })();
     """.trimIndent()
 
-    /**
-     * Anti-popup, anti-popunder, anti-redirect and click-hijack overlay shield.
-     * Injected at document start and re-verified on page finish when AdBlock is active.
-     */
     val AD_SHIELD_JS: String = """
         (function(){
           try {
@@ -77,7 +73,6 @@ object PrivacyScripts {
               };
             }
 
-            // 1. Block popups & popunders via window.open
             var origOpen = window.open;
             try {
               Object.defineProperty(window, 'open', {
@@ -99,11 +94,9 @@ object PrivacyScripts {
               };
             }
 
-            // 2. Neutralize capture-phase ad links & full-screen invisible click-hijack overlays
             document.addEventListener('click', function(e) {
               var el = e.target;
               if (!el || el === document.body || el === document.documentElement) return;
-              // Check invisible click-capture overlay
               var cur = el;
               var steps = 0;
               while (cur && cur !== document.body && steps < 4) {
@@ -132,7 +125,6 @@ object PrivacyScripts {
               }
             }, true);
 
-            // 3. Remove cross-origin meta-refresh ad redirects
             function cleanMetaRefresh() {
               var metas = document.querySelectorAll('meta[http-equiv="refresh" i]');
               for (var i = 0; i < metas.length; i++) {
@@ -144,7 +136,6 @@ object PrivacyScripts {
               }
             }
 
-            // 4. Remove injected ad/popunder iframes & overlays dynamically
             function cleanAdNodes() {
               cleanMetaRefresh();
               var bad = document.querySelectorAll('iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="exoclick"],iframe[src*="juicyads"],iframe[src*="adsterra"],iframe[src*="popads"],iframe[src*="realsrv"],iframe[src*="magsrv"],iframe[src*="tsyndicate"],ins.adsbygoogle');
@@ -159,7 +150,6 @@ object PrivacyScripts {
               cleanAdNodes();
             }
 
-            // Block common popunder globals
             ['PopAds', 'PopCash', 'popns', '_pop', 'exoNoExternalUI38djdj', 'ad_pop'].forEach(function(g){
               try {
                 Object.defineProperty(window, g, { value: undefined, writable: false, configurable: false });
