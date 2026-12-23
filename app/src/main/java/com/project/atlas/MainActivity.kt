@@ -1503,6 +1503,9 @@ class MainActivity : AppCompatActivity() {
         WebView.setWebContentsDebuggingEnabled(AppSettings.webDebugEnabled(this))
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
+        s.cacheMode = WebSettings.LOAD_DEFAULT
+        s.setNeedInitialFocus(false)
+        wv.isHorizontalScrollBarEnabled = false
         s.textZoom = AppSettings.textZoom(this)
         s.loadsImagesAutomatically = AppSettings.showImages(this)
         s.mediaPlaybackRequiresUserGesture = false

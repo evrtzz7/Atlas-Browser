@@ -531,7 +531,6 @@ object AtlasDownloader {
                     localUri = uriStr,
                     mimeType = session.mimeType
                 )
-                toast(appCtx, "Download concluído: ${session.filename}")
                 notifyCompleted(
                     CompletedDownload(
                         id = session.id,
@@ -735,7 +734,6 @@ object AtlasDownloader {
                     localUri = outUri.toString(),
                     mimeType = parsed.mimeType
                 )
-                toast(appCtx, "Download concluído: $safeName")
                 notifyCompleted(
                     CompletedDownload(
                         id = downloadId,
@@ -870,7 +868,6 @@ object AtlasDownloader {
                     localUri = outUri.toString(),
                     mimeType = result.mimeType
                 )
-                toast(appCtx, "Download concluído: ${task.filename}")
                 notifyCompleted(
                     CompletedDownload(
                         id = task.id,
