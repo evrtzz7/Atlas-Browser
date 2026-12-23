@@ -16,6 +16,212 @@ object PrivacyScripts {
         })();
     """.trimIndent()
 
+    /**
+     * Anti-popup, anti-popunder, anti-redirect and click-hijack overlay shield.
+     * Injected at document start and re-verified on page finish when AdBlock is active.
+     */
+    val AD_SHIELD_JS: String = """
+        (function(){
+          try {
+            if (window.__atlas_ad_shield) return;
+            window.__atlas_ad_shield = true;
+
+            var AD_PATTERNS = [
+              'doubleclick.', 'googlesyndication.', 'googleadservices.', 'adservice.google.',
+              'popads.', 'popcash.', 'popmyads.', 'propellerads.', 'propellerclick.',
+              'adsterra.', 'highperformanceformat.', 'highcpmgate.', 'profitabledisplaynetwork.',
+              'profitablecpmrate.', 'effectivegatecpm.', 'topcreativeformat.', 'hilltopads.',
+              'clickadu.', 'galaksion.', 'monetag.', 'alwingulla.', 'dolohen.', 'gloaphoo.',
+              'tzegilo.', 'upgulpinon.', 'whoursie.', 'oackorow.', 'acscdn.', 'onclickalgo.',
+              'onclickmax.', 'onclickperformance.', 'onclkds.', 'deloton.', 'oclasrv.',
+              'admaven.', 'evadav.', 'richads.', 'rollerads.', 'bidvertiser.', 'clickaine.',
+              'revenuehits.', 'adcash.', 'adskeeper.', 'yllix.', 'popunder', 'exoclick.',
+              'exosrv.', 'exdynsrv.', 'realsrv.', 'magsrv.', 'pemsrv.', 'juicyads.',
+              'jads.co', 'trafficjunky.', 'trafficstars.', 'tsyndicate.', 'plugrush.',
+              'ero-advertising.', 'clickadilla.', 'xlirdr.', 'taboola.', 'outbrain.',
+              'mgid.', 'revcontent.', 'zergnet.', 'bidgear.', 'adf.ly', 'ouo.press',
+              'linkvertise.', 'sh.st', 'cuty.io', 'exe.io', 'fc.lc', '/pop.js', '/pops.js',
+              '/directlink', 'zoneid=', 'pop_under='
+            ];
+
+            function isAdUrl(u) {
+              if (!u || typeof u !== 'string') return false;
+              var l = u.toLowerCase();
+              for (var i = 0; i < AD_PATTERNS.length; i++) {
+                if (l.indexOf(AD_PATTERNS[i]) !== -1) return true;
+              }
+              return false;
+            }
+
+            function sameRoot(u) {
+              try {
+                var parsed = new URL(u, location.href);
+                var a = location.hostname.replace(/^www\./, '').toLowerCase();
+                var b = parsed.hostname.replace(/^www\./, '').toLowerCase();
+                if (a === b) return true;
+                var pa = a.split('.').slice(-2).join('.');
+                var pb = b.split('.').slice(-2).join('.');
+                return pa.length > 0 && pa === pb;
+              } catch(_) { return false; }
+            }
+
+            function fakePopup() {
+              return {
+                closed: false,
+                close: function(){ this.closed = true; },
+                focus: function(){},
+                blur: function(){},
+                postMessage: function(){},
+                location: { href: '', replace: function(){}, assign: function(){} },
+                document: { write: function(){}, writeln: function(){}, open: function(){}, close: function(){} }
+              };
+            }
+
+            // 1. Block popups & popunders via window.open
+            var origOpen = window.open;
+            try {
+              Object.defineProperty(window, 'open', {
+                configurable: true,
+                writable: false,
+                value: function(url, name, specs) {
+                  var s = (url == null ? '' : String(url)).trim();
+                  if (!s || s === 'about:blank' || isAdUrl(s) || !sameRoot(s)) {
+                    return fakePopup();
+                  }
+                  return origOpen ? origOpen.call(window, url, name, specs) : fakePopup();
+                }
+              });
+            } catch(_) {
+              window.open = function(url, name, specs) {
+                var s = (url == null ? '' : String(url)).trim();
+                if (!s || s === 'about:blank' || isAdUrl(s) || !sameRoot(s)) return fakePopup();
+                return origOpen ? origOpen.call(window, url, name, specs) : fakePopup();
+              };
+            }
+
+            // 2. Neutralize capture-phase ad links & full-screen invisible click-hijack overlays
+            document.addEventListener('click', function(e) {
+              var el = e.target;
+              if (!el || el === document.body || el === document.documentElement) return;
+              // Check invisible click-capture overlay
+              var cur = el;
+              var steps = 0;
+              while (cur && cur !== document.body && steps < 4) {
+                if (cur.tagName === 'A' && cur.href) {
+                  if (isAdUrl(cur.href)) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    return false;
+                  }
+                }
+                try {
+                  var cs = window.getComputedStyle(cur);
+                  var z = parseInt(cs.zIndex, 10);
+                  var r = cur.getBoundingClientRect();
+                  var fullCover = r.width >= window.innerWidth * 0.7 && r.height >= window.innerHeight * 0.5;
+                  var invisible = cs.opacity === '0' || (cs.backgroundColor === 'rgba(0, 0, 0, 0)' && !cur.innerText.trim() && cur.children.length === 0);
+                  if (fullCover && invisible && (cs.position === 'fixed' || cs.position === 'absolute') && z >= 999) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    cur.remove();
+                    return false;
+                  }
+                } catch(_) {}
+                cur = cur.parentElement;
+                steps++;
+              }
+            }, true);
+
+            // 3. Remove cross-origin meta-refresh ad redirects
+            function cleanMetaRefresh() {
+              var metas = document.querySelectorAll('meta[http-equiv="refresh" i]');
+              for (var i = 0; i < metas.length; i++) {
+                var c = metas[i].getAttribute('content') || '';
+                var m = c.match(/url\s*=\s*['"]?([^'">\s]+)/i);
+                if (m && m[1] && (isAdUrl(m[1]) || !sameRoot(m[1]))) {
+                  metas[i].remove();
+                }
+              }
+            }
+
+            // 4. Remove injected ad/popunder iframes & overlays dynamically
+            function cleanAdNodes() {
+              cleanMetaRefresh();
+              var bad = document.querySelectorAll('iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="exoclick"],iframe[src*="juicyads"],iframe[src*="adsterra"],iframe[src*="popads"],iframe[src*="realsrv"],iframe[src*="magsrv"],iframe[src*="tsyndicate"],ins.adsbygoogle');
+              for (var i = 0; i < bad.length; i++) {
+                try { bad[i].remove(); } catch(_) {}
+              }
+            }
+
+            if (document.readyState === 'loading') {
+              document.addEventListener('DOMContentLoaded', cleanAdNodes, { once: true });
+            } else {
+              cleanAdNodes();
+            }
+
+            // Block common popunder globals
+            ['PopAds', 'PopCash', 'popns', '_pop', 'exoNoExternalUI38djdj', 'ad_pop'].forEach(function(g){
+              try {
+                Object.defineProperty(window, g, { value: undefined, writable: false, configurable: false });
+              } catch(_) {}
+            });
+          } catch(e) {}
+        })();
+    """.trimIndent()
+
+    val COSMETIC_GLOBAL_CSS_JS: String = """
+        (function(){
+          try {
+            var id = '__atlas_cosmetic_global';
+            if (document.getElementById(id)) return;
+            var s = document.createElement('style');
+            s.id = id;
+            s.textContent = [
+              'ins.adsbygoogle',
+              '[id^="google_ads_"]',
+              '[id^="div-gpt-ad"]',
+              '[id*="taboola-"]',
+              '[class*="taboola"]',
+              '[id*="outbrain"]',
+              '[class*="OUTBRAIN"]',
+              '[id*="mgid"]',
+              '[class*="mgbox"]',
+              '[class*="ad-banner"]',
+              '[class*="ad_banner"]',
+              '[class*="ad-container"]',
+              '[class*="ad_container"]',
+              '[class*="ad-overlay"]',
+              '[class*="ad_overlay"]',
+              '[class*="sticky-ad"]',
+              '[class*="sticky_ad"]',
+              '[class*="floating-ad"]',
+              '[class*="popup-ad"]',
+              '[class*="popunder"]',
+              '[class*="interstitial-ad"]',
+              '[data-ad-slot]',
+              '[data-ad-client]',
+              '[data-google-query-id]',
+              'iframe[src*="doubleclick"]',
+              'iframe[src*="googlesyndication"]',
+              'iframe[src*="adsterra"]',
+              'iframe[src*="exoclick"]',
+              'iframe[src*="juicyads"]',
+              'iframe[src*="popads"]',
+              'iframe[src*="realsrv"]',
+              'iframe[src*="magsrv"]',
+              'iframe[src*="tsyndicate"]',
+              'iframe[src*="trafficjunky"]',
+              'a[href*="highperformanceformat.com"]',
+              'a[href*="effectivegatecpm.com"]',
+              'a[href*="adsterra.com"]',
+              'a[href*="exoclick.com"]',
+              'a[href*="juicyads.com"]'
+            ].join(',') + '{display:none!important;visibility:hidden!important;height:0!important;min-height:0!important;pointer-events:none!important;}';
+            (document.head || document.documentElement).appendChild(s);
+          } catch(e) {}
+        })();
+    """.trimIndent()
+
     val READER_MODE_JS: String = """
         (function(){
           if (document.getElementById('__atlas_reader')) {
@@ -72,7 +278,6 @@ object PrivacyScripts {
           return m ? (m.getAttribute('content') || '') : '';
         })();
     """.trimIndent()
-
 
     val MEDIA_DETECTOR_JS: String = """
         (function(){

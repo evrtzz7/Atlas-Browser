@@ -1531,6 +1531,10 @@ class MainActivity : AppCompatActivity() {
                 runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
             }
             runCatching { WebViewCompat.addDocumentStartJavaScript(wv, BLOB_INTERCEPTOR_JS, setOf("*")) }
+            if (initialSite.adBlockEnabled && AppSettings.blockAds(this)) {
+                runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.AD_SHIELD_JS, setOf("*")) }
+                runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.COSMETIC_GLOBAL_CSS_JS, setOf("*")) }
+            }
         }
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, AppSettings.thirdPartyCookies(this) && !tab.isPrivate)
@@ -1578,7 +1582,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     tab.resolvedSiteSettings ?: SiteSettingsStore.resolve(this@MainActivity, mainUrl).also { tab.resolvedSiteSettings = it }
                 }
-                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlock(this@MainActivity, reqHost, pageHost.ifEmpty { null }, request.isForMainFrame, tab.id)
+                val blocked = resolved.adBlockEnabled && AdBlocker.shouldBlockUrl(this@MainActivity, reqUrl, reqHost, pageHost.ifEmpty { null }, request.isForMainFrame, tab.id)
                 NetworkLogStore.record(reqUrl, blocked, tabId = tab.id, mimeHint = request.requestHeaders["Accept"])
                 if (!blocked && tab.id == tabs.getOrNull(currentIndex)?.id) {
                     scheduleDetectorPillUpdate()
@@ -1589,8 +1593,19 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
-                when (val action = IntentFirewall.inspect(this@MainActivity, u, request.isForMainFrame, request.hasGesture())) {
-                    IntentFirewall.Action.AllowWebView -> return false
+                val isMain = request.isForMainFrame
+                val hasGesture = request.hasGesture()
+                val isRedir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) request.isRedirect else false
+                when (val action = IntentFirewall.inspect(this@MainActivity, u, isMain, hasGesture)) {
+                    IntentFirewall.Action.AllowWebView -> {
+                        val resolved = getResolvedSiteSettings(tab, tab.url)
+                        if (isMain && resolved.adBlockEnabled && AdBlocker.shouldBlockNavigation(this@MainActivity, u, tab.host.ifEmpty { null }, hasGesture, isRedir, tab.id)) {
+                            NetworkLogStore.record(u, true, tabId = tab.id, mimeHint = "redirect")
+                            if (tab == currentTab()) updateChrome(layoutChanged = false)
+                            return true
+                        }
+                        return false
+                    }
                     IntentFirewall.Action.Block -> return true
                     is IntentFirewall.Action.LoadFallback -> {
                         view?.loadUrl(action.url)
@@ -1627,6 +1642,10 @@ class MainActivity : AppCompatActivity() {
                 if (AppSettings.webrtcBlock(this@MainActivity)) {
                     view?.evaluateJavascript(PrivacyScripts.WEBRTC_BLOCK_JS, null)
                 }
+                if (resolved.adBlockEnabled && AppSettings.jsEnabled(this@MainActivity)) {
+                    view?.evaluateJavascript(PrivacyScripts.AD_SHIELD_JS, null)
+                    view?.evaluateJavascript(PrivacyScripts.COSMETIC_GLOBAL_CSS_JS, null)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -1642,6 +1661,10 @@ class MainActivity : AppCompatActivity() {
                     Store.addHistory(this@MainActivity, tab.title, target)
                 }
                 val resolved = getResolvedSiteSettings(tab, target)
+                if (resolved.adBlockEnabled && view != null && AppSettings.jsEnabled(this@MainActivity)) {
+                    view.evaluateJavascript(PrivacyScripts.AD_SHIELD_JS, null)
+                    view.evaluateJavascript(PrivacyScripts.COSMETIC_GLOBAL_CSS_JS, null)
+                }
                 if (resolved.cosmeticRules.isNotEmpty() && view != null) {
                     view.evaluateJavascript(PrivacyScripts.cosmeticCssJs(resolved.cosmeticRules), null)
                 }
@@ -1779,9 +1802,23 @@ class MainActivity : AppCompatActivity() {
                 if (isFinishing || isDestroyed) return false
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                 val resolved = getResolvedSiteSettings(tab, tab.url)
-                val allowed = isUserGesture || resolved.popupsAllowed
-                if (!allowed) {
-                    return false
+                if (!resolved.popupsAllowed) {
+                    if (!isUserGesture) {
+                        AdBlocker.recordExternalBlock(tab.id)
+                        return false
+                    }
+                    if (resolved.adBlockEnabled) {
+                        val hit = view?.hitTestResult
+                        val hitType = hit?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
+                        val isRealLink = hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                            hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
+                        val hitExtra = hit?.extra
+                        if (!isRealLink || AdBlocker.isAdUrl(hitExtra)) {
+                            AdBlocker.recordExternalBlock(tab.id)
+                            if (tab == currentTab()) updateChrome(layoutChanged = false)
+                            return false
+                        }
+                    }
                 }
                 val popupTab = createPopupTab(opener = tab)
                 transport.webView = popupTab.webView
