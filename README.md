@@ -40,7 +40,7 @@
 | Recurso | Como ajuda no dia a dia |
 | :--- | :--- |
 | **Leve e ágil** | Interface simples e sem excesso visual, feita para abrir páginas sem travamentos. |
-| **Player estilo Via** | Deslize para ajustar brilho e volume, botão de girar tela e cadeado para travar toques acidentais. |
+| **Player em tela cheia** | Deslize para ajustar brilho e volume, botão de girar tela e cadeado para travar toques acidentais. |
 | **Detector de mídia** | Identifica vídeos, áudios e streams da página com botão **Baixar** em 1 toque em cada item. |
 | **Privacidade prática** | AdBlock integrado com contador de bloqueios, modo anônimo e controle de permissões por site. |
 
@@ -56,7 +56,7 @@
 - Gestos para voltar e avançar páginas a partir de qualquer ponto da tela, além de arrastar para baixo na página inicial ou no topo do site para pesquisar
 - Modo anônimo para navegar sem salvar histórico
 
-### Player de mídia em tela cheia (estilo Via)
+### Player de mídia em tela cheia
 - Deslize na metade esquerda para ajustar o brilho e na metade direita para ajustar o volume de mídia
 - Botão rápido para alternar orientação entre paisagem e retrato
 - Cadeado (trava de tela) que bloqueia toques acidentais, brilho, volume e rotação até desbloquear
