@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" width="720" height="260" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="720" y2="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#090E1A"/>
+      <stop offset="0.55" stop-color="#0D1629"/>
+      <stop offset="1" stop-color="#080D17"/>
+    </linearGradient>
+    <linearGradient id="ringGrad" x1="80" y1="50" x2="230" y2="210" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#E2E8F0"/>
+      <stop offset="1" stop-color="#64748B"/>
+    </linearGradient>
+    <linearGradient id="cyanLine" x1="0" y1="0" x2="282" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0EA5E9"/>
+      <stop offset="1" stop-color="#38BDF8"/>
+    </linearGradient>
+    <clipPath id="progClip">
+      <rect x="0" y="0" width="282" height="4.5" rx="2.25"/>
+    </clipPath>
+    <style>
+      .compass-breathe { animation: breathe 4.7s ease-in-out infinite; }
+      .needle-sway { transform-origin: 155px 130px; animation: sway 6.1s ease-in-out infinite; }
+      .orbit-pulse { animation: orbitPulse 5.3s ease-in-out infinite; }
+      .load-bar { animation: loadSlide 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+      .dot1 { animation: dotBlink 2.3s ease-in-out infinite; }
+      .dot2 { animation: dotBlink 2.3s ease-in-out 0.35s infinite; }
+      .dot3 { animation: dotBlink 2.3s ease-in-out 0.7s infinite; }
+      @keyframes breathe {
+        0%, 100% { opacity: 0.92; }
+        50% { opacity: 1; }
+      }
+      @keyframes sway {
+        0%, 100% { transform: rotate(-3deg); }
+        50% { transform: rotate(5deg); }
+      }
+      @keyframes orbitPulse {
+        0%, 100% { stroke-opacity: 0.65; }
+        50% { stroke-opacity: 1; }
+      }
+      @keyframes loadSlide {
+        0% { transform: translateX(-282px); }
+        60% { transform: translateX(0px); }
+        100% { transform: translateX(282px); }
+      }
+      @keyframes dotBlink {
+        0%, 100% { opacity: 0.35; }
+        50% { opacity: 1; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .compass-breathe, .needle-sway, .orbit-pulse, .load-bar, .dot1, .dot2, .dot3 {
+          animation: none !important;
+        }
+      }
+    </style>
+  </defs>
+
+  <!-- Card Background -->
+  <rect x="1" y="1" width="718" height="258" rx="22" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.4"/>
+
+  <!-- Subtle architectural grid accents (no blur) -->
+  <circle cx="155" cy="130" r="96" stroke="#1E293B" stroke-width="1" stroke-dasharray="4 6"/>
+  <circle cx="155" cy="130" r="78" stroke="#38BDF8" stroke-opacity="0.16" stroke-width="1"/>
+
+  <!-- Left: Bússola Orbital Hero Mark -->
+  <g class="compass-breathe">
+    <circle cx="155" cy="130" r="56" fill="#38BDF8" fill-opacity="0.06"/>
+    <circle cx="155" cy="130" r="58" stroke="url(#ringGrad)" stroke-width="6.2"/>
+    <path class="orbit-pulse" d="M88 148 C104 104 156 80 222 104" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round"/>
+    <g class="needle-sway">
+      <path d="M184 96 L163 138 L147 122 Z" fill="#38BDF8"/>
+      <path d="M126 164 L147 122 L163 138 Z" fill="#E2E8F0"/>
+      <circle cx="155" cy="130" r="7.5" fill="#0B1220"/>
+      <circle cx="155" cy="130" r="4" fill="#FFFFFF"/>
+    </g>
+  </g>
+
+  <!-- Right: Editorial Identity -->
+  <g transform="translate(292, 52)">
+    <!-- Small crisp Bússola Orbital mark beside wordmark -->
+    <g transform="translate(0, 0) scale(0.42)">
+      <circle cx="44" cy="44" r="36" stroke="#E2E8F0" stroke-width="6" fill="none"/>
+      <path d="M6 55 C16 27 48 13 82 28" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+      <path d="M62 24 L49 49 L39 39 Z" fill="#38BDF8"/>
+      <path d="M26 64 L39 39 L49 49 Z" fill="#E2E8F0"/>
+    </g>
+    <text x="48" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="700" fill="#F8FAFC" letter-spacing="-0.8">Atlas Browser</text>
+    <text x="2" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" fill="#94A3B8">Leve, rápido e direto ao ponto no Android.</text>
+
+    <!-- Compact floating omnibox pill mirroring Atlas UI -->
+    <g transform="translate(0, 92)">
+      <rect x="0" y="0" width="388" height="72" rx="16" fill="#111B2E" stroke="#24324B" stroke-width="1.2"/>
+      <!-- Shield icon tile -->
+      <rect x="13" y="12" width="48" height="48" rx="12" fill="#17253F" stroke="#2B3E5E" stroke-width="1"/>
+      <path d="M37 23 L47 27 V35.5 C47 41.8 42.7 46.8 37 48.5 C31.3 46.8 27 41.8 27 35.5 V27 Z" fill="#38BDF8" fill-opacity="0.18" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M33 36 L35.8 38.8 L41.5 33" stroke="#BAE6FD" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <text x="74" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15.5" font-weight="700" fill="#F8FAFC">AdBlock + Player estilo Via</text>
+      <text x="74" y="49" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#94A3B8">Download de toda mídia e microfone</text>
+
+      <!-- Subtle loading pulse dots -->
+      <g transform="translate(340, 28)">
+        <circle class="dot1" cx="4" cy="4" r="3" fill="#38BDF8"/>
+        <circle class="dot2" cx="15" cy="4" r="3" fill="#7DD3FC"/>
+        <circle class="dot3" cx="26" cy="4" r="3" fill="#BAE6FD"/>
+      </g>
+
+      <!-- Calm loading bar -->
+      <g transform="translate(74, 59)" clip-path="url(#progClip)">
+        <rect x="0" y="0" width="282" height="4.5" rx="2.25" fill="#1E293B"/>
+        <rect class="load-bar" x="0" y="0" width="282" height="4.5" rx="2.25" fill="url(#cyanLine)"/>
+      </g>
+    </g>
+  </g>
+</svg>
