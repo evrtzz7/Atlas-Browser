@@ -122,7 +122,7 @@ object NetworkLogStore {
 
     private fun extractExt(url: String, kind: String): String {
         val clean = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
-        val known = listOf("m3u8", "mpd", "mp4", "m4v", "webm", "mkv", "mov", "mp3", "m4a", "aac", "flac", "ogg", "wav")
+        val known = listOf("m3u8", "mpd", "mp4", "m4v", "webm", "mkv", "mov", "ts", "m4s", "flv", "avi", "3gp", "wmv", "f4v", "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav")
         for (e in known) {
             if (clean.endsWith(".$e")) return e
         }
@@ -142,9 +142,9 @@ object NetworkLogStore {
             clean.endsWith(".m3u8") || hint.contains("mpegurl") -> "HLS"
             clean.endsWith(".mpd") || hint.contains("dash+xml") -> "DASH"
             clean.endsWith(".mp4") || clean.endsWith(".m4v") || clean.endsWith(".webm") ||
-                clean.endsWith(".mkv") || clean.endsWith(".mov") || hint.startsWith("video/") -> "VIDEO"
+                clean.endsWith(".mkv") || clean.endsWith(".mov") || clean.endsWith(".ts") || clean.endsWith(".m4s") || clean.endsWith(".flv") || clean.endsWith(".avi") || clean.endsWith(".3gp") || clean.endsWith(".wmv") || clean.endsWith(".f4v") || hint.startsWith("video/") -> "VIDEO"
             clean.endsWith(".mp3") || clean.endsWith(".m4a") || clean.endsWith(".aac") ||
-                clean.endsWith(".flac") || clean.endsWith(".ogg") || clean.endsWith(".wav") ||
+                clean.endsWith(".flac") || clean.endsWith(".ogg") || clean.endsWith(".opus") || clean.endsWith(".wav") ||
                 hint.startsWith("audio/") -> "AUDIO"
             clean.endsWith(".jpg") || clean.endsWith(".jpeg") || clean.endsWith(".png") || clean.endsWith(".webp") -> "IMG"
             clean.endsWith(".js") -> "JS"

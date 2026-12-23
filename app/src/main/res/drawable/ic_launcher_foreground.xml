@@ -4,23 +4,37 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- globo: contorno, meridiano e equador -->
+    <!-- Subtle inner ring halo -->
+    <path
+        android:fillColor="#1438BDF8"
+        android:pathData="M54,28 A26,26 0 1 1 54,80 A26,26 0 1 1 54,28 Z" />
+    <!-- Outer compass ring -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,28 A26,26 0 1 1 54,80 A26,26 0 1 1 54,28 Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
+        android:pathData="M54,27 A27,27 0 1 1 54,81 A27,27 0 1 1 54,27 Z"
+        android:strokeColor="#FFE2E8F0"
+        android:strokeWidth="3.2"
         android:strokeLineCap="round" />
+    <!-- Orbital tilted arc -->
     <path
         android:fillColor="#00000000"
-        android:pathData="M54,28 A12,26 0 1 1 54,80 A12,26 0 1 1 54,28 Z"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
+        android:pathData="M24,62 C31,42 54,32 82,42"
+        android:strokeColor="#FF38BDF8"
+        android:strokeWidth="3"
         android:strokeLineCap="round" />
+    <!-- Compass needle north (electric cyan) -->
     <path
-        android:fillColor="#00000000"
-        android:pathData="M28,54 L80,54"
-        android:strokeColor="#FFFFFF"
-        android:strokeWidth="4"
-        android:strokeLineCap="round" />
+        android:fillColor="#FF38BDF8"
+        android:pathData="M67,39 L57.5,57.5 L50.5,50.5 Z" />
+    <!-- Compass needle south (crisp slate-white) -->
+    <path
+        android:fillColor="#FFE2E8F0"
+        android:pathData="M41,69 L50.5,50.5 L57.5,57.5 Z" />
+    <!-- Center pivot -->
+    <path
+        android:fillColor="#FF0B1220"
+        android:pathData="M54,50.5 A3.5,3.5 0 1 1 54,57.5 A3.5,3.5 0 1 1 54,50.5 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M54,52 A2,2 0 1 1 54,56 A2,2 0 1 1 54,52 Z" />
 </vector>

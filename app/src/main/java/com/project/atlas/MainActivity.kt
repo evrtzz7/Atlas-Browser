@@ -33,6 +33,12 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.Manifest
+import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.view.ViewConfiguration
+import androidx.core.content.ContextCompat
+import kotlin.math.roundToInt
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -278,6 +284,50 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var fullscreenContainer: FrameLayout? = null
+    private var videoOverlayRoot: FrameLayout? = null
+    private var videoLockShield: View? = null
+    private var videoControlsBar: LinearLayout? = null
+    private var videoHudPill: TextView? = null
+    private var videoLockButton: ImageButton? = null
+    private var videoScreenLocked: Boolean = false
+    private val videoOverlayHandler = Handler(Looper.getMainLooper())
+    private val hideVideoControlsRunnable = Runnable {
+        if (!videoScreenLocked) {
+            videoControlsBar?.visibility = View.GONE
+        }
+    }
+    private val hideVideoHudRunnable = Runnable {
+        videoHudPill?.visibility = View.GONE
+    }
+    private var pendingWebPermissionRequest: PermissionRequest? = null
+    private val webPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val req = pendingWebPermissionRequest ?: return@registerForActivityResult
+        pendingWebPermissionRequest = null
+        val allowedResources = mutableListOf<String>()
+        for (res in req.resources) {
+            when (res) {
+                PermissionRequest.RESOURCE_AUDIO_CAPTURE -> {
+                    val ok = results[Manifest.permission.RECORD_AUDIO] == true ||
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    if (ok) allowedResources.add(res)
+                }
+                PermissionRequest.RESOURCE_VIDEO_CAPTURE -> {
+                    val ok = results[Manifest.permission.CAMERA] == true ||
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                    if (ok) allowedResources.add(res)
+                }
+                else -> allowedResources.add(res)
+            }
+        }
+        if (allowedResources.isNotEmpty()) {
+            runCatching { req.grant(allowedResources.toTypedArray()) }
+        } else {
+            runCatching { req.deny() }
+            showDarkSnackbar("Permissão negada para este site")
+        }
+    }
     private var isExitingCustomView = false
     private var previousOrientationBeforeVideo: Int? = null
     private val barRect = Rect()
@@ -1668,11 +1718,40 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
+                val labels = request.resources.mapNotNull { res ->
+                    when (res) {
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> "microfone"
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> "câmera"
+                        PermissionRequest.RESOURCE_MIDI_SYSEX -> "dispositivos MIDI"
+                        PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID -> "conteúdo protegido"
+                        else -> null
+                    }
+                }.distinct()
+                val labelText = if (labels.isEmpty()) "recursos do dispositivo" else labels.joinToString(" e ")
                 MaterialAlertDialogBuilder(this@MainActivity)
                     .setTitle("Permissão solicitada")
-                    .setMessage("Permitir acesso solicitado por ${request.origin}?")
-                    .setNegativeButton("Negar") { _, _ -> request.deny() }
-                    .setPositiveButton("Permitir") { _, _ -> request.grant(request.resources) }
+                    .setMessage("Permitir que ${request.origin} use $labelText?")
+                    .setNegativeButton("Negar") { _, _ -> runCatching { request.deny() } }
+                    .setPositiveButton("Permitir") { _, _ ->
+                        val neededAndroidPerms = mutableListOf<String>()
+                        if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            neededAndroidPerms.add(Manifest.permission.RECORD_AUDIO)
+                        }
+                        if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) &&
+                            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            neededAndroidPerms.add(Manifest.permission.CAMERA)
+                        }
+                        if (neededAndroidPerms.isNotEmpty()) {
+                            pendingWebPermissionRequest = request
+                            webPermissionLauncher.launch(neededAndroidPerms.toTypedArray())
+                        } else {
+                            runCatching { request.grant(request.resources) }
+                        }
+                    }
+                    .setOnCancelListener { runCatching { request.deny() } }
                     .show()
             }
 
@@ -2379,6 +2458,8 @@ class MainActivity : AppCompatActivity() {
                 )
             )
         }
+        videoScreenLocked = false
+        attachVideoOverlay(container)
         container.visibility = View.VISIBLE
 
         previousOrientationBeforeVideo = requestedOrientation
@@ -2396,6 +2477,214 @@ class MainActivity : AppCompatActivity() {
         btnExitFullscreen.visibility = View.GONE
 
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        scheduleHideVideoControls()
+    }
+
+    private fun scheduleHideVideoControls() {
+        videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
+        videoOverlayHandler.postDelayed(hideVideoControlsRunnable, 3_500L)
+    }
+
+    private fun showVideoHud(label: String) {
+        val pill = videoHudPill ?: return
+        pill.text = label
+        pill.visibility = View.VISIBLE
+        videoOverlayHandler.removeCallbacks(hideVideoHudRunnable)
+        videoOverlayHandler.postDelayed(hideVideoHudRunnable, 1_100L)
+    }
+
+    private fun attachVideoOverlay(container: FrameLayout) {
+        val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+
+        var downX = 0f
+        var downY = 0f
+        var startBrightness = 0.5f
+        var startVolume = 0
+        var activeGesture = 0 // 0=none, 1=brightness, 2=volume
+
+        val overlay = object : FrameLayout(this) {
+            override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+                if (videoScreenLocked) return false
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        downX = ev.x
+                        downY = ev.y
+                        activeGesture = 0
+                        val lp = window.attributes
+                        startBrightness = if (lp.screenBrightness in 0.01f..1.0f) lp.screenBrightness else 0.5f
+                        startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        return false
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = ev.x - downX
+                        val dy = ev.y - downY
+                        if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.25f) {
+                            activeGesture = if (downX < width / 2f) 1 else 2
+                            return true
+                        }
+                    }
+                }
+                return false
+            }
+
+            override fun onTouchEvent(ev: MotionEvent): Boolean {
+                if (videoScreenLocked) return true
+                when (ev.actionMasked) {
+                    MotionEvent.ACTION_MOVE -> {
+                        val dy = downY - ev.y
+                        val range = (height * 0.6f).coerceAtLeast(200f)
+                        if (activeGesture == 1) {
+                            val next = (startBrightness + dy / range).coerceIn(0.05f, 1.0f)
+                            val lp = window.attributes
+                            lp.screenBrightness = next
+                            window.attributes = lp
+                            showVideoHud("Brilho ${(next * 100f).roundToInt()}%")
+                            return true
+                        } else if (activeGesture == 2) {
+                            val delta = (dy / range) * maxVol
+                            val nextVol = (startVolume + delta).roundToInt().coerceIn(0, maxVol)
+                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                            val pct = ((nextVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                            showVideoHud("Volume $pct%")
+                            return true
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        activeGesture = 0
+                        scheduleHideVideoControls()
+                    }
+                }
+                return activeGesture != 0
+            }
+        }
+
+        // Shield that swallows all screen touches when the padlock is engaged
+        val lockShield = View(this).apply {
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                videoControlsBar?.visibility = View.VISIBLE
+                showVideoHud("Tela bloqueada")
+                videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
+                videoOverlayHandler.postDelayed({
+                    if (videoScreenLocked) videoControlsBar?.visibility = View.GONE
+                }, 2_200L)
+            }
+        }
+        overlay.addView(
+            lockShield,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+
+        // Floating HUD pill for brightness / volume / lock state
+        val hud = TextView(this).apply {
+            visibility = View.GONE
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundResource(R.drawable.bg_popup_dark)
+        }
+        overlay.addView(
+            hud,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER
+            )
+        )
+
+        // Top-right compact control pill (Orientation + Padlock)
+        val controlsBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setBackgroundResource(R.drawable.bg_popup_dark)
+        }
+
+        val btnOrientation = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_orientation)
+            setColorFilter(Color.WHITE)
+            background = null
+            contentDescription = "Girar tela"
+            setOnClickListener {
+                if (videoScreenLocked) return@setOnClickListener
+                val currentLand = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                requestedOrientation = if (currentLand) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+                showVideoHud(if (currentLand) "Retrato" else "Paisagem")
+                scheduleHideVideoControls()
+            }
+        }
+        controlsBar.addView(btnOrientation, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+        val btnLock = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_lock)
+            setColorFilter(Color.WHITE)
+            background = null
+            contentDescription = "Bloquear tela"
+            setOnClickListener {
+                videoScreenLocked = !videoScreenLocked
+                lockShield.visibility = if (videoScreenLocked) View.VISIBLE else View.GONE
+                setColorFilter(if (videoScreenLocked) Color.parseColor("#38BDF8") else Color.WHITE)
+                btnOrientation.alpha = if (videoScreenLocked) 0.35f else 1f
+                btnOrientation.isEnabled = !videoScreenLocked
+                showVideoHud(if (videoScreenLocked) "Tela bloqueada" else "Tela desbloqueada")
+                if (!videoScreenLocked) scheduleHideVideoControls()
+            }
+        }
+        controlsBar.addView(btnLock, LinearLayout.LayoutParams(dp(40), dp(40)))
+
+        val barLp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.TOP or android.view.Gravity.END
+        ).apply {
+            topMargin = dp(16)
+            marginEnd = dp(16)
+        }
+        overlay.addView(controlsBar, barLp)
+
+        // Small always-accessible corner reveal tap zone when controls are hidden
+        val revealBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_tune)
+            setColorFilter(Color.parseColor("#CCFFFFFF"))
+            alpha = 0.55f
+            background = null
+            contentDescription = "Controles do player"
+            setOnClickListener {
+                val visible = controlsBar.visibility == View.VISIBLE
+                controlsBar.visibility = if (visible) View.GONE else View.VISIBLE
+                if (!visible && !videoScreenLocked) scheduleHideVideoControls()
+            }
+        }
+        val revealLp = FrameLayout.LayoutParams(dp(36), dp(36), android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
+            bottomMargin = dp(16)
+            marginEnd = dp(16)
+        }
+        overlay.addView(revealBtn, revealLp)
+
+        container.addView(
+            overlay,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        videoOverlayRoot = overlay
+        videoLockShield = lockShield
+        videoControlsBar = controlsBar
+        videoHudPill = hud
+        videoLockButton = btnLock
     }
 
     private fun exitVideoFullscreen() {
@@ -2416,6 +2705,19 @@ class MainActivity : AppCompatActivity() {
                 (container.parent as? ViewGroup)?.removeView(container)
             }
 
+            videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
+            videoOverlayHandler.removeCallbacks(hideVideoHudRunnable)
+            videoScreenLocked = false
+            videoOverlayRoot = null
+            videoLockShield = null
+            videoControlsBar = null
+            videoHudPill = null
+            videoLockButton = null
+            val lp = window.attributes
+            if (lp.screenBrightness != WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE) {
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
+            }
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             showSystemBarsAfterFullscreen()
 

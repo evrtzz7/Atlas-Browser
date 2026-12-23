@@ -81,7 +81,14 @@ class ResourceDetectorActivity : AppCompatActivity() {
             recycler.visibility = View.VISIBLE
             emptyState.visibility = View.GONE
         }
-        recycler.adapter = ResourceAdapter(items) { item -> showItemActions(item) }
+        recycler.adapter = ResourceAdapter(
+            items = items,
+            onClick = { item -> showItemActions(item) },
+            onDownload = { item ->
+                val mime = BrowserTools.guessMimeType(item)
+                BrowserTools.enqueueMediaDownload(this, item.url, mime, userAgent, pageUrl)
+            }
+        )
     }
 
     private fun showItemActions(item: MediaResource) {
@@ -105,7 +112,8 @@ class ResourceDetectorActivity : AppCompatActivity() {
 
     private class ResourceAdapter(
         private val items: List<MediaResource>,
-        private val onClick: (MediaResource) -> Unit
+        private val onClick: (MediaResource) -> Unit,
+        private val onDownload: (MediaResource) -> Unit
     ) : RecyclerView.Adapter<ResourceAdapter.VH>() {
 
         private val fmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
@@ -115,6 +123,7 @@ class ResourceDetectorActivity : AppCompatActivity() {
             val kind: TextView = v.findViewById(R.id.badgeKind)
             val ext: TextView = v.findViewById(R.id.badgeExt)
             val url: TextView = v.findViewById(R.id.txtUrl)
+            val btnDownload: TextView = v.findViewById(R.id.btnDownloadResource)
         }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
@@ -127,6 +136,7 @@ class ResourceDetectorActivity : AppCompatActivity() {
             holder.kind.text = cat
             holder.ext.text = ext
             holder.url.text = item.url
+            holder.btnDownload.setOnClickListener { onDownload(item) }
             holder.itemView.setOnClickListener { onClick(item) }
         }
 
