@@ -4,16 +4,13 @@
 
 # Atlas Browser
 
-### Navegador Android leve, rápido e direto ao ponto, com visual limpo e tudo ao alcance do polegar.
+Navegador Android leve, rápido e feito para usar com uma mão.
 
 <p>
-  <img alt="Release" src="https://img.shields.io/github/v/release/evrtzz7/Atlas-Browser?style=for-the-badge&color=38BDF8&labelColor=0F172A" />
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/evrtzz7/Atlas-Browser/total?style=for-the-badge&color=38BDF8&labelColor=0F172A" />
-</p>
-
-<p>
-  <img alt="Android" src="https://img.shields.io/badge/Android-8.0+-22C55E?style=for-the-badge&logo=android&logoColor=white&labelColor=0F172A" />
-  <img alt="ABI" src="https://img.shields.io/badge/ABI-arm64--v8a-64748B?style=for-the-badge&labelColor=0F172A" />
+  <img alt="Release" src="https://img.shields.io/github/v/release/evrtzz7/Atlas-Browser?style=for-the-badge&color=38BDF8&labelColor=0B1220" />
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/evrtzz7/Atlas-Browser/total?style=for-the-badge&color=38BDF8&labelColor=0B1220" />
+  <img alt="Android" src="https://img.shields.io/badge/Android-8.0+-22C55E?style=for-the-badge&logo=android&logoColor=white&labelColor=0B1220" />
+  <img alt="ABI" src="https://img.shields.io/badge/ABI-arm64--v8a-64748B?style=for-the-badge&labelColor=0B1220" />
 </p>
 
 <p>
@@ -24,79 +21,105 @@
 
 <p>
   <a href="#destaques">Destaques</a> ·
+  <a href="#novidades">Novidades</a> ·
   <a href="#recursos">Recursos</a> ·
-  <a href="#downloads">Downloads</a> ·
-  <a href="#privacidade">Privacidade</a> ·
-  <a href="#como-instalar">Como instalar</a>
+  <a href="#instalacao">Instalação</a>
 </p>
 
 </div>
 
 > [!NOTE]
-> Projeto independente focado em fluidez no uso diário, controles ao alcance do polegar e baixo consumo de memória.
+> Projeto independente focado em velocidade real, interface limpa e controles ao alcance do polegar — sem poluição visual e com baixo consumo de RAM.
+
+<a id="destaques"></a>
 
 ## Destaques
 
-| Recurso | Como ajuda no dia a dia |
+| Recurso | Na prática |
 | :--- | :--- |
-| **Leve e ágil** | Interface simples e sem excesso visual, feita para abrir páginas sem travamentos. |
-| **Player em tela cheia** | Deslize para ajustar brilho e volume, botão de girar tela e cadeado para travar toques acidentais. |
-| **Detector de mídia** | Identifica vídeos, áudios e streams da página com botão **Baixar** em 1 toque em cada item. |
-| **Privacidade prática** | AdBlock integrado com contador de bloqueios, modo anônimo e controle de permissões por site. |
+| **Rápido e enxuto** | Abre páginas com fluidez e mantém a tela livre de distrações. |
+| **Player em tela cheia** | Gesto vertical para brilho e volume, giro de tela e cadeado contra toques acidentais. |
+| **Detector de mídia** | Reconhece vídeos, áudios e streams da página com botão **Baixar** direto em cada item. |
+| **Privacidade integrada** | AdBlock com contador de bloqueios, modo anônimo e controle de permissões por site. |
 
-## Recursos
+<a id="novidades"></a>
 
-### Navegação limpa e prática
-- Página inicial livre de distrações, com papel de parede em tela cheia e atalhos organizados do seu jeito
-- Menu rápido ao segurar qualquer atalho: abrir em segundo plano, abrir em nova aba, organizar, editar, excluir, copiar link e compartilhar
-- Gerenciador de atalhos em grade de 7 colunas para remover ou reorganizar sites com facilidade
-- Barra de endereços rápida com sugestões de favoritos e histórico
-- Barra inferior ou superior, flutuante ou ancorada, com ocultação automática ao rolar ou tocar
-- Barra de abas opcional e painel flutuante de abas com ações ao segurar cada aba (duplicar, copiar link, fechar outras ou fechar todas)
-- Gestos para voltar e avançar páginas a partir de qualquer ponto da tela, além de arrastar para baixo na página inicial ou no topo do site para pesquisar
-- Modo anônimo para navegar sem salvar histórico
+## Novidades recentes
 
-### Player de mídia em tela cheia
-- Deslize na metade esquerda para ajustar o brilho e na metade direita para ajustar o volume de mídia
-- Botão rápido para alternar orientação entre paisagem e retrato
-- Cadeado (trava de tela) que bloqueia toques acidentais, brilho, volume e rotação até desbloquear
+- **Novo ícone Bússola Orbital**: design minimalista em slate escuro e ciano elétrico, com suporte a ícone monocromático (Android 13+).
+- **Microfone em sites**: permissão de áudio em tempo de execução para páginas com suporte a microfone.
+- **Player em tela cheia aprimorado**: deslize na esquerda para brilho, na direita para volume, alterne orientação ou trave a tela com o cadeado.
+- **Download em 1 toque no detector**: todo vídeo, áudio ou stream encontrado aparece com botão **Baixar** direto na lista.
 
-### Personalização completa
-- Editor visual da página inicial ao vivo, com ajustes de logotipo, barra de pesquisa, fundo, atalhos e opções avançadas
-- Menu principal 5×2 flutuante e personalizável: escolha os itens e defina a ordem que preferir
+<a id="recursos"></a>
+
+## Recursos completos
+
+<details open>
+<summary><b>Navegação e abas</b></summary>
+
+- Tela inicial com papel de parede completo e atalhos em grade de 7 colunas sincronizados com os Favoritos
+- Menu rápido ao segurar qualquer atalho (nova aba, segundo plano, organizar, editar, excluir, copiar e compartilhar)
+- Barra de endereços inferior ou superior, flutuante ou ancorada, com ocultação automática ao rolar
+- Barra de abas opcional e painel flutuante de abas (duplicar, copiar link, fechar outras ou todas)
+- Gestos laterais para voltar e avançar, além de puxar para baixo para pesquisar
+- Modo anônimo sem registro de histórico
+
+</details>
+
+<details>
+<summary><b>Player de mídia e detector</b></summary>
+
+- Brilho na metade esquerda e volume de mídia na metade direita por gesto vertical, com indicador central
+- Botão rápido de orientação (retrato / paisagem)
+- Cadeado que trava toques, gestos e rotação até desbloquear
+- Detector de recursos compatível com `mp4`, `webm`, `mkv`, `mov`, `ts`, `m4s`, `flv`, `avi`, `3gp`, `m3u8`, `mpd`, `mp3`, `m4a`, `aac`, `flac`, `ogg`, `opus` e `wav`
+
+</details>
+
+<details>
+<summary><b>Personalização</b></summary>
+
+- Editor visual da página inicial ao vivo (logotipo, pesquisa, fundo, atalhos e opções avançadas)
+- Menu principal 5×2 personalizável com escolha e ordenação de ações
 - Menu de contexto personalizável para links e imagens
-- Modo noturno em sites e cor automática das barras conforme a página aberta
-- Ajuste de tamanho do texto, rotação da tela e modo desktop
+- Modo noturno para sites, cor automática das barras, modo desktop e tamanho de texto ajustável
 
-<a id="downloads"></a>
+</details>
 
-### Gerenciador de downloads integrado
-- Suporte a downloads normais, `blob:` e `data:` sem travamento
-- Progresso em tempo real com tamanho baixado e porcentagem
-- Filtros por tipo de arquivo: tudo, documentos, arquivos compactados, APK, imagens, vídeo, áudio e outros
-- Busca rápida, agrupamento por data e seleção múltipla para excluir itens (escolhendo se remove ou mantém o arquivo no aparelho)
-- Ações diretas em cada download: abrir, renomear, baixar novamente, copiar link e compartilhar
+<details>
+<summary><b>Downloads</b></summary>
 
-<a id="privacidade"></a>
+- Suporte a links diretos, `blob:` e `data:` com progresso em tempo real
+- Filtros por categoria: tudo, documentos, compactados, APK, imagens, vídeo, áudio e outros
+- Busca rápida, agrupamento por data e seleção múltipla para excluir (mantendo ou removendo o arquivo do aparelho)
+- Ações por item: abrir, renomear, baixar novamente, copiar link e compartilhar
 
-### Privacidade e segurança
-- Bloqueador de anúncios integrado com contador de bloqueios e estimativa de dados economizados
-- Permissão de microfone e câmera em tempo de execução para sites que precisarem
-- Controle de cookies, preferência por conexões seguras e opção de não rastrear
-- Limpeza seletiva de dados na hora ou automaticamente ao sair
-- Configurações individuais por site
+</details>
 
-### Ferramentas do dia a dia
-- Central unificada de favoritos, histórico e páginas salvas, com busca e edição em lote
-- Sincronia automática entre os atalhos da tela inicial e os Favoritos
-- Leitor de código QR integrado com lanterna e opção de ler imagens da galeria
-- Detector de mídia para identificar e baixar vídeos, áudios e streams reproduzidos na página
-- Modo leitor e leitura em voz alta
-- Localizar texto na página, tradução rápida, impressão ou salvar em PDF e compartilhamento de links
-- Backup para exportar e importar suas preferências
+<details>
+<summary><b>Privacidade e ferramentas</b></summary>
 
-## Como instalar
-1. Acesse a aba **[Releases](https://github.com/evrtzz7/Atlas-Browser/releases/latest)** do repositório.
-2. Baixe o APK mais recente.
-3. Abra o arquivo no aparelho e permita a instalação, se solicitado.
+- AdBlock integrado com contador de bloqueios e estimativa de dados economizados
+- Controle de microfone, câmera, cookies, conexões seguras e configurações individuais por site
+- Limpeza seletiva na hora ou automaticamente ao sair
+- Central unificada de favoritos, histórico e páginas salvas com busca e edição em lote
+- Leitor de código QR com lanterna e leitura pela galeria
+- Modo leitor, leitura em voz alta, localizar na página, tradução rápida, salvar em PDF e backup de preferências
+
+</details>
+
+<a id="instalacao"></a>
+
+## Instalação
+
+1. Acesse a aba **[Releases](https://github.com/evrtzz7/Atlas-Browser/releases/latest)**.
+2. Baixe o APK mais recente (`arm64-v8a`).
+3. Abra o arquivo no celular e permita a instalação, se solicitado.
 4. Pronto para usar.
+
+<div align="center">
+
+<sub>Atlas Browser · Android 8.0+ · Feito para ser leve no dia a dia</sub>
+
+</div>
