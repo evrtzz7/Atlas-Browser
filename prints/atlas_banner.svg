@@ -1,112 +1,254 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 260" width="720" height="260" fill="none">
   <defs>
-    <linearGradient id="bgGrad" x1="0" y1="0" x2="720" y2="260" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#090E1A"/>
-      <stop offset="0.55" stop-color="#0D1629"/>
-      <stop offset="1" stop-color="#080D17"/>
+    <!-- Matte deep slate obsidian background -->
+    <linearGradient id="bg" x1="0" y1="0" x2="720" y2="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#070B14"/>
+      <stop offset="0.52" stop-color="#0C1426"/>
+      <stop offset="1" stop-color="#080D18"/>
     </linearGradient>
-    <linearGradient id="ringGrad" x1="80" y1="50" x2="230" y2="210" gradientUnits="userSpaceOnUse">
+
+    <!-- Brushed metallic bezel gradient -->
+    <linearGradient id="bezel" x1="88" y1="66" x2="216" y2="194" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#334155"/>
+      <stop offset="0.45" stop-color="#1E293B"/>
+      <stop offset="1" stop-color="#0F172A"/>
+    </linearGradient>
+
+    <!-- Dial inner face -->
+    <radialGradient id="dial" cx="144" cy="118" r="68" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#16233B"/>
+      <stop offset="0.72" stop-color="#0D1629"/>
+      <stop offset="1" stop-color="#070C17"/>
+    </radialGradient>
+
+    <!-- Outer metallic ring stroke -->
+    <linearGradient id="ringEdge" x1="96" y1="74" x2="208" y2="186" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#E2E8F0"/>
+      <stop offset="0.5" stop-color="#94A3B8"/>
+      <stop offset="1" stop-color="#475569"/>
+    </linearGradient>
+
+    <!-- Cyan electric needle & orbit -->
+    <linearGradient id="cyanNorth" x1="152" y1="130" x2="188" y2="92" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0EA5E9"/>
+      <stop offset="0.65" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#BAE6FD"/>
+    </linearGradient>
+
+    <linearGradient id="silverSouth" x1="152" y1="130" x2="116" y2="168" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#CBD5E1"/>
       <stop offset="1" stop-color="#64748B"/>
     </linearGradient>
-    <linearGradient id="cyanLine" x1="0" y1="0" x2="282" y2="0" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#0EA5E9"/>
-      <stop offset="1" stop-color="#38BDF8"/>
+
+    <linearGradient id="orbitGrad" x1="78" y1="154" x2="226" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0EA5E9" stop-opacity="0.15"/>
+      <stop offset="0.45" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#BAE6FD" stop-opacity="0.85"/>
     </linearGradient>
-    <clipPath id="progClip">
-      <rect x="0" y="0" width="282" height="4.5" rx="2.25"/>
+
+    <!-- Progress shimmer bar -->
+    <linearGradient id="progGrad" x1="0" y1="0" x2="282" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#0284C7"/>
+      <stop offset="0.55" stop-color="#38BDF8"/>
+      <stop offset="1" stop-color="#BAE6FD"/>
+    </linearGradient>
+
+    <!-- Corner cyan accent strip -->
+    <linearGradient id="topTrim" x1="0" y1="0" x2="720" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="0.3" stop-color="#38BDF8" stop-opacity="0.55"/>
+      <stop offset="0.7" stop-color="#7DD3FC" stop-opacity="0.22"/>
+      <stop offset="1" stop-color="#38BDF8" stop-opacity="0"/>
+    </linearGradient>
+
+    <clipPath id="cardClip">
+      <rect x="1" y="1" width="718" height="258" rx="22"/>
     </clipPath>
+    <clipPath id="barClip">
+      <rect x="0" y="0" width="286" height="4.5" rx="2.25"/>
+    </clipPath>
+
     <style>
-      .compass-breathe { animation: breathe 4.7s ease-in-out infinite; }
-      .needle-sway { transform-origin: 155px 130px; animation: sway 6.1s ease-in-out infinite; }
-      .orbit-pulse { animation: orbitPulse 5.3s ease-in-out infinite; }
-      .load-bar { animation: loadSlide 3.8s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
-      .dot1 { animation: dotBlink 2.3s ease-in-out infinite; }
-      .dot2 { animation: dotBlink 2.3s ease-in-out 0.35s infinite; }
-      .dot3 { animation: dotBlink 2.3s ease-in-out 0.7s infinite; }
-      @keyframes breathe {
-        0%, 100% { opacity: 0.92; }
-        50% { opacity: 1; }
+      .needle {
+        transform-origin: 152px 130px;
+        animation: needleSeek 6.7s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
       }
-      @keyframes sway {
-        0%, 100% { transform: rotate(-3deg); }
-        50% { transform: rotate(5deg); }
+      .orbit-arc {
+        animation: orbitGlow 4.9s ease-in-out infinite;
       }
-      @keyframes orbitPulse {
-        0%, 100% { stroke-opacity: 0.65; }
+      .sat-dot {
+        animation: satPulse 3.7s ease-in-out infinite;
+      }
+      .radar-ring {
+        animation: ringBreathe 5.9s ease-in-out infinite;
+      }
+      .logo-breathe {
+        animation: logoPulse 4.3s ease-in-out -0.8s infinite;
+      }
+      .prog-fill {
+        animation: progSlide 4.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .d1 { animation: dotBeat 2.3s ease-in-out infinite; }
+      .d2 { animation: dotBeat 2.3s ease-in-out 0.35s infinite; }
+      .d3 { animation: dotBeat 2.3s ease-in-out 0.7s infinite; }
+
+      @keyframes needleSeek {
+        0%, 100% { transform: rotate(-4deg); }
+        35% { transform: rotate(7deg); }
+        68% { transform: rotate(-1.5deg); }
+      }
+      @keyframes orbitGlow {
+        0%, 100% { stroke-opacity: 0.72; }
         50% { stroke-opacity: 1; }
       }
-      @keyframes loadSlide {
-        0% { transform: translateX(-282px); }
-        60% { transform: translateX(0px); }
-        100% { transform: translateX(282px); }
+      @keyframes satPulse {
+        0%, 100% { opacity: 0.5; }
+        50% { opacity: 1; }
       }
-      @keyframes dotBlink {
-        0%, 100% { opacity: 0.35; }
+      @keyframes ringBreathe {
+        0%, 100% { stroke-opacity: 0.16; }
+        50% { stroke-opacity: 0.38; }
+      }
+      @keyframes logoPulse {
+        0%, 100% { opacity: 0.9; }
+        50% { opacity: 1; }
+      }
+      @keyframes progSlide {
+        0% { transform: translateX(-286px); }
+        58% { transform: translateX(0px); }
+        100% { transform: translateX(286px); }
+      }
+      @keyframes dotBeat {
+        0%, 100% { opacity: 0.3; }
         50% { opacity: 1; }
       }
       @media (prefers-reduced-motion: reduce) {
-        .compass-breathe, .needle-sway, .orbit-pulse, .load-bar, .dot1, .dot2, .dot3 {
+        .needle, .orbit-arc, .sat-dot, .radar-ring, .logo-breathe, .prog-fill, .d1, .d2, .d3 {
           animation: none !important;
         }
       }
     </style>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="1" y="1" width="718" height="258" rx="22" fill="url(#bgGrad)" stroke="#1E293B" stroke-width="1.4"/>
+  <!-- Main Card -->
+  <rect x="1" y="1" width="718" height="258" rx="22" fill="url(#bg)" stroke="#1E2D47" stroke-width="1.4"/>
+  <rect x="1" y="1" width="718" height="1.6" rx="0.8" fill="url(#topTrim)"/>
 
-  <!-- Subtle architectural grid accents (no blur) -->
-  <circle cx="155" cy="130" r="96" stroke="#1E293B" stroke-width="1" stroke-dasharray="4 6"/>
-  <circle cx="155" cy="130" r="78" stroke="#38BDF8" stroke-opacity="0.16" stroke-width="1"/>
+  <!-- Subtle architectural background circles (no blur) -->
+  <g clip-path="url(#cardClip)">
+    <circle class="radar-ring" cx="152" cy="130" r="118" stroke="#38BDF8" stroke-width="1" stroke-dasharray="3 7"/>
+    <circle cx="152" cy="130" r="97" stroke="#1E293B" stroke-width="1"/>
+    <circle cx="678" cy="36" r="108" stroke="#38BDF8" stroke-opacity="0.06" stroke-width="1"/>
+    <circle cx="678" cy="36" r="76" stroke="#38BDF8" stroke-opacity="0.09" stroke-width="1"/>
+  </g>
 
-  <!-- Left: Bússola Orbital Hero Mark -->
-  <g class="compass-breathe">
-    <circle cx="155" cy="130" r="56" fill="#38BDF8" fill-opacity="0.06"/>
-    <circle cx="155" cy="130" r="58" stroke="url(#ringGrad)" stroke-width="6.2"/>
-    <path class="orbit-pulse" d="M88 148 C104 104 156 80 222 104" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round"/>
-    <g class="needle-sway">
-      <path d="M184 96 L163 138 L147 122 Z" fill="#38BDF8"/>
-      <path d="M126 164 L147 122 L163 138 Z" fill="#E2E8F0"/>
-      <circle cx="155" cy="130" r="7.5" fill="#0B1220"/>
-      <circle cx="155" cy="130" r="4" fill="#FFFFFF"/>
+  <!-- ================= LEFT: PRECISION BÚSSOLA ORBITAL ================= -->
+  <g>
+    <!-- Degree tick ring -->
+    <line x1="223.0" y1="130.0" x2="235.0" y2="130.0" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="225.4" y1="149.7" x2="229.3" y2="150.7" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="217.8" y1="168.0" x2="221.3" y2="170.0" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="204.3" y1="182.3" x2="209.3" y2="187.3" stroke="#64748B" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="190.0" y1="195.8" x2="192.0" y2="199.3" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="171.7" y1="203.4" x2="172.7" y2="207.3" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="152.0" y1="201.0" x2="152.0" y2="213.0" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="132.3" y1="203.4" x2="131.3" y2="207.3" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="114.0" y1="195.8" x2="112.0" y2="199.3" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="99.7" y1="182.3" x2="94.7" y2="187.3" stroke="#64748B" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="86.2" y1="168.0" x2="82.7" y2="170.0" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="78.6" y1="149.7" x2="74.7" y2="150.7" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="81.0" y1="130.0" x2="69.0" y2="130.0" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="78.6" y1="110.3" x2="74.7" y2="109.3" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="86.2" y1="92.0" x2="82.7" y2="90.0" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="99.7" y1="77.7" x2="94.7" y2="72.7" stroke="#64748B" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="114.0" y1="64.2" x2="112.0" y2="60.7" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="132.3" y1="56.6" x2="131.3" y2="52.7" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="152.0" y1="59.0" x2="152.0" y2="47.0" stroke="#38BDF8" stroke-width="2.2" stroke-linecap="round"/>
+    <line x1="171.7" y1="56.6" x2="172.7" y2="52.7" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="190.0" y1="64.2" x2="192.0" y2="60.7" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="204.3" y1="77.7" x2="209.3" y2="72.7" stroke="#64748B" stroke-width="1.5" stroke-linecap="round"/>
+    <line x1="217.8" y1="92.0" x2="221.3" y2="90.0" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+    <line x1="225.4" y1="110.3" x2="229.3" y2="109.3" stroke="#334155" stroke-width="1.0" stroke-linecap="round"/>
+
+    <!-- Subtle cardinal ticks -->
+    <text x="152" y="39" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="9.5" font-weight="700" fill="#7DD3FC" letter-spacing="1.2">N</text>
+    <text x="152" y="229" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="8.5" font-weight="600" fill="#475569">S</text>
+    <text x="247" y="133.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="8.5" font-weight="600" fill="#475569">L</text>
+    <text x="57" y="133.5" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="8.5" font-weight="600" fill="#475569">O</text>
+
+    <!-- Machined outer bezel -->
+    <circle cx="152" cy="130" r="65" fill="url(#bezel)" stroke="#334155" stroke-width="1.2"/>
+    <!-- Recessed inner dial -->
+    <circle cx="152" cy="130" r="56" fill="url(#dial)" stroke="url(#ringEdge)" stroke-width="3.2"/>
+
+    <!-- Fine globe meridian & equator inside dial -->
+    <ellipse cx="152" cy="130" rx="26" ry="52" stroke="#334155" stroke-width="1" stroke-opacity="0.65" fill="none"/>
+    <ellipse cx="152" cy="130" rx="52" ry="18" stroke="#334155" stroke-width="1" stroke-opacity="0.45" fill="none"/>
+    <line x1="100" y1="130" x2="204" y2="130" stroke="#334155" stroke-width="0.9" stroke-opacity="0.5"/>
+    <line x1="152" y1="78" x2="152" y2="182" stroke="#334155" stroke-width="0.9" stroke-opacity="0.5"/>
+
+    <!-- Tilted luminous cyan orbital swoosh -->
+    <path class="orbit-arc" d="M77 154 C97 103 158 76 227 103" stroke="url(#orbitGrad)" stroke-width="4.4" stroke-linecap="round" fill="none"/>
+    <circle class="sat-dot" cx="226" cy="103" r="3.8" fill="#BAE6FD"/>
+    <circle cx="78" cy="154" r="2.2" fill="#38BDF8" fill-opacity="0.7"/>
+
+    <!-- Animated compass needle -->
+    <g class="needle">
+      <!-- Grounded soft shadow offset (no filter) -->
+      <path d="M185 95 L161 140 L144 123 Z" fill="#000000" fill-opacity="0.35" transform="translate(0, 3)"/>
+      <path d="M119 165 L144 123 L161 140 Z" fill="#000000" fill-opacity="0.35" transform="translate(0, 3)"/>
+      <!-- North needle (cyan electric) -->
+      <path d="M185 95 L161 139 L143 121 Z" fill="url(#cyanNorth)"/>
+      <path d="M185 95 L152 130 L143 121 Z" fill="#BAE6FD" fill-opacity="0.45"/>
+      <!-- South needle (brushed silver) -->
+      <path d="M119 165 L143 121 L161 139 Z" fill="url(#silverSouth)"/>
+      <path d="M119 165 L152 130 L161 139 Z" fill="#0F172A" fill-opacity="0.28"/>
+      <!-- Center machined pivot -->
+      <circle cx="152" cy="130" r="8.2" fill="#0B1220" stroke="#475569" stroke-width="1.2"/>
+      <circle cx="152" cy="130" r="3.8" fill="#F8FAFC"/>
     </g>
   </g>
 
-  <!-- Right: Editorial Identity -->
-  <g transform="translate(292, 52)">
-    <!-- Small crisp Bússola Orbital mark beside wordmark -->
-    <g transform="translate(0, 0) scale(0.42)">
-      <circle cx="44" cy="44" r="36" stroke="#E2E8F0" stroke-width="6" fill="none"/>
-      <path d="M6 55 C16 27 48 13 82 28" stroke="#38BDF8" stroke-width="5.5" stroke-linecap="round" fill="none"/>
+  <!-- ================= RIGHT: EDITORIAL IDENTITY & OMNIBOX PILL ================= -->
+  <g transform="translate(290, 50)">
+    <!-- Compact matching Bússola Orbital emblem -->
+    <g class="logo-breathe" transform="translate(0, 2) scale(0.42)">
+      <circle cx="44" cy="44" r="36" stroke="#E2E8F0" stroke-width="6.5" fill="none"/>
+      <path d="M5 56 C16 26 49 12 83 28" stroke="#38BDF8" stroke-width="6" stroke-linecap="round" fill="none"/>
       <path d="M62 24 L49 49 L39 39 Z" fill="#38BDF8"/>
       <path d="M26 64 L39 39 L49 49 Z" fill="#E2E8F0"/>
     </g>
-    <text x="48" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="700" fill="#F8FAFC" letter-spacing="-0.8">Atlas Browser</text>
-    <text x="2" y="68" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" fill="#94A3B8">Leve, rápido e direto ao ponto no Android.</text>
 
-    <!-- Compact floating omnibox pill mirroring Atlas UI -->
-    <g transform="translate(0, 92)">
-      <rect x="0" y="0" width="388" height="72" rx="16" fill="#111B2E" stroke="#24324B" stroke-width="1.2"/>
-      <!-- Shield icon tile -->
-      <rect x="13" y="12" width="48" height="48" rx="12" fill="#17253F" stroke="#2B3E5E" stroke-width="1"/>
-      <path d="M37 23 L47 27 V35.5 C47 41.8 42.7 46.8 37 48.5 C31.3 46.8 27 41.8 27 35.5 V27 Z" fill="#38BDF8" fill-opacity="0.18" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
-      <path d="M33 36 L35.8 38.8 L41.5 33" stroke="#BAE6FD" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Wordmark -->
+    <text x="48" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="44" font-weight="700" fill="#F8FAFC" letter-spacing="-0.9">Atlas Browser</text>
 
-      <text x="74" y="32" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="15.5" font-weight="700" fill="#F8FAFC">Navegação limpa e AdBlock</text>
-      <text x="74" y="49" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#94A3B8">Download de toda mídia e microfone</text>
+    <!-- Tagline -->
+    <text x="2" y="67" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" fill="#94A3B8">Navegador leve, rápido e direto ao ponto no Android.</text>
 
-      <!-- Subtle loading pulse dots -->
-      <g transform="translate(340, 28)">
-        <circle class="dot1" cx="4" cy="4" r="3" fill="#38BDF8"/>
-        <circle class="dot2" cx="15" cy="4" r="3" fill="#7DD3FC"/>
-        <circle class="dot3" cx="26" cy="4" r="3" fill="#BAE6FD"/>
+    <!-- Floating omnibox / status pill -->
+    <g transform="translate(0, 94)">
+      <rect x="0" y="0" width="394" height="76" rx="16" fill="#101A2E" stroke="#243554" stroke-width="1.2"/>
+
+      <!-- Tactile shield tile -->
+      <rect x="13" y="13" width="50" height="50" rx="13" fill="#162642" stroke="#2B4268" stroke-width="1"/>
+      <path d="M38 24.5 L49 29 V38 C49 44.5 44.3 49.8 38 51.5 C31.7 49.8 27 44.5 27 38 V29 Z" fill="#38BDF8" fill-opacity="0.18" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M33.5 38 L36.6 41.2 L42.8 34.8" stroke="#BAE6FD" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+
+      <!-- Clean copy (zero external app names) -->
+      <text x="76" y="33" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="700" fill="#F8FAFC">Rápido e sem distrações</text>
+      <text x="76" y="51" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13.2" fill="#94A3B8">AdBlock, downloads e privacidade</text>
+
+      <!-- 3 calm pulse dots -->
+      <g transform="translate(344, 29)">
+        <circle class="d1" cx="4" cy="4" r="3" fill="#38BDF8"/>
+        <circle class="d2" cx="15" cy="4" r="3" fill="#7DD3FC"/>
+        <circle class="d3" cx="26" cy="4" r="3" fill="#BAE6FD"/>
       </g>
 
-      <!-- Calm loading bar -->
-      <g transform="translate(74, 59)" clip-path="url(#progClip)">
-        <rect x="0" y="0" width="282" height="4.5" rx="2.25" fill="#1E293B"/>
-        <rect class="load-bar" x="0" y="0" width="282" height="4.5" rx="2.25" fill="url(#cyanLine)"/>
+      <!-- Smooth progress shimmer -->
+      <g transform="translate(76, 61)" clip-path="url(#barClip)">
+        <rect x="0" y="0" width="286" height="4.5" rx="2.25" fill="#1E293B"/>
+        <rect class="prog-fill" x="0" y="0" width="286" height="4.5" rx="2.25" fill="url(#progGrad)"/>
       </g>
     </g>
   </g>

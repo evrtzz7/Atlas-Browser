@@ -7,8 +7,8 @@
 ### Navegador Android leve, rápido e direto ao ponto, com visual limpo e tudo ao alcance do polegar.
 
 <p>
-  <img alt="Release" src="https://img.shields.io/github/v/release/evrtzz7/AtlasBrowser?style=for-the-badge&color=38BDF8&labelColor=0F172A" />
-  <img alt="Downloads" src="https://img.shields.io/github/downloads/evrtzz7/AtlasBrowser/total?style=for-the-badge&color=38BDF8&labelColor=0F172A" />
+  <img alt="Release" src="https://img.shields.io/github/v/release/evrtzz7/Atlas-Browser?style=for-the-badge&color=38BDF8&labelColor=0F172A" />
+  <img alt="Downloads" src="https://img.shields.io/github/downloads/evrtzz7/Atlas-Browser/total?style=for-the-badge&color=38BDF8&labelColor=0F172A" />
 </p>
 
 <p>
@@ -17,7 +17,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/evrtzz7/AtlasBrowser/releases/latest">
+  <a href="https://github.com/evrtzz7/Atlas-Browser/releases/latest">
     <img alt="Baixar APK mais recente" src="https://img.shields.io/badge/Baixar_APK_mais_recente-0EA5E9?style=for-the-badge&logo=github&logoColor=white" />
   </a>
 </p>
@@ -96,7 +96,7 @@
 - Backup para exportar e importar suas preferências
 
 ## Como instalar
-1. Acesse a aba **[Releases](https://github.com/evrtzz7/AtlasBrowser/releases/latest)** do repositório.
+1. Acesse a aba **[Releases](https://github.com/evrtzz7/Atlas-Browser/releases/latest)** do repositório.
 2. Baixe o APK mais recente.
 3. Abra o arquivo no aparelho e permita a instalação, se solicitado.
 4. Pronto para usar.
