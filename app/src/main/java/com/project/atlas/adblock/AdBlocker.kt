@@ -222,9 +222,6 @@ object AdBlocker {
         return false
     }
 
-    /**
-     * Blocks top-level redirects / popunders / forced ad navigations before the WebView loads them.
-     */
     fun shouldBlockNavigation(
         ctx: Context,
         targetUrl: String?,
@@ -248,7 +245,6 @@ object AdBlocker {
         if (normFrom != null && matchesDomainSet(normFrom, snap.whitelist)) return false
 
         val targetHost = normalizeHost(uri.host) ?: return false
-        // If navigating directly inside the same root domain, allow
         if (normFrom != null && isSameRootDomain(normFrom, targetHost)) return false
 
         if (matchesDomainSet(targetHost, snap.blockedDomains)) {
