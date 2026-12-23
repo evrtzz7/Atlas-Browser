@@ -1809,11 +1809,8 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (resolved.adBlockEnabled) {
                         val hit = view?.hitTestResult
-                        val hitType = hit?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
-                        val isRealLink = hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
-                            hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                         val hitExtra = hit?.extra
-                        if (!isRealLink || AdBlocker.isAdUrl(hitExtra)) {
+                        if (!hitExtra.isNullOrBlank() && AdBlocker.isAdUrl(hitExtra)) {
                             AdBlocker.recordExternalBlock(tab.id)
                             if (tab == currentTab()) updateChrome(layoutChanged = false)
                             return false

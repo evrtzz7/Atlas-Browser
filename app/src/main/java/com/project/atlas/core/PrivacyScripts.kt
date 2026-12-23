@@ -16,6 +16,10 @@ object PrivacyScripts {
         })();
     """.trimIndent()
 
+    /**
+     * Anti-popup, anti-popunder, anti-redirect and click-hijack overlay shield.
+     * Injected at document start and re-verified on page finish when AdBlock is active.
+     */
     val AD_SHIELD_JS: String = """
         (function(){
           try {
@@ -73,30 +77,52 @@ object PrivacyScripts {
               };
             }
 
+            // 1. Block popups & popunders via window.open
+            var SAFE_DOWNLOAD_HOSTS = [
+              'google.com', 'googleusercontent.com', 'googleapis.com', 'gstatic.com',
+              'github.com', 'githubusercontent.com', 'gitlab.com', 'drive.google.com',
+              'docs.google.com', 'mediafire.com', 'mega.nz', 'dropbox.com', 'archive.org',
+              'apkmirror.com', 'apkcombo.com', 'f-droid.org', 'onedrive.live.com', 'box.com'
+            ];
+
+            function isAllowedPopup(s) {
+              if (!s) return false;
+              var l = s.toLowerCase();
+              if (l.indexOf('blob:') === 0 || l.indexOf('data:') === 0) return true;
+              if (/\.(zip|apk|aab|xapk|apks|pdf|svg|png|jpe?g|webp|gif|mp3|mp4|mkv|webm|flac|wav|m4a|rar|7z|tar|gz|txt|md|json|csv|xml|docx?|xlsx?|pptx?|epub)(\?|$|#)/i.test(l)) return true;
+              try {
+                var h = new URL(s, location.href).hostname.replace(/^www\./, '').toLowerCase();
+                for (var i = 0; i < SAFE_DOWNLOAD_HOSTS.length; i++) {
+                  var d = SAFE_DOWNLOAD_HOSTS[i];
+                  if (h === d || h.slice(-d.length - 1) === '.' + d) return true;
+                }
+              } catch(_) {}
+              return sameRoot(s);
+            }
+
             var origOpen = window.open;
+            function guardedOpen(url, name, specs) {
+              var s = (url == null ? '' : String(url)).trim();
+              if (!s || s === 'about:blank') return fakePopup();
+              if (isAdUrl(s)) return fakePopup();
+              if (!isAllowedPopup(s)) return fakePopup();
+              return origOpen ? origOpen.call(window, url, name, specs) : fakePopup();
+            }
             try {
               Object.defineProperty(window, 'open', {
                 configurable: true,
                 writable: false,
-                value: function(url, name, specs) {
-                  var s = (url == null ? '' : String(url)).trim();
-                  if (!s || s === 'about:blank' || isAdUrl(s) || !sameRoot(s)) {
-                    return fakePopup();
-                  }
-                  return origOpen ? origOpen.call(window, url, name, specs) : fakePopup();
-                }
+                value: guardedOpen
               });
             } catch(_) {
-              window.open = function(url, name, specs) {
-                var s = (url == null ? '' : String(url)).trim();
-                if (!s || s === 'about:blank' || isAdUrl(s) || !sameRoot(s)) return fakePopup();
-                return origOpen ? origOpen.call(window, url, name, specs) : fakePopup();
-              };
+              window.open = guardedOpen;
             }
 
+            // 2. Neutralize capture-phase ad links & full-screen invisible click-hijack overlays
             document.addEventListener('click', function(e) {
               var el = e.target;
               if (!el || el === document.body || el === document.documentElement) return;
+              // Check invisible click-capture overlay
               var cur = el;
               var steps = 0;
               while (cur && cur !== document.body && steps < 4) {
@@ -125,6 +151,7 @@ object PrivacyScripts {
               }
             }, true);
 
+            // 3. Remove cross-origin meta-refresh ad redirects
             function cleanMetaRefresh() {
               var metas = document.querySelectorAll('meta[http-equiv="refresh" i]');
               for (var i = 0; i < metas.length; i++) {
@@ -136,6 +163,7 @@ object PrivacyScripts {
               }
             }
 
+            // 4. Remove injected ad/popunder iframes & overlays dynamically
             function cleanAdNodes() {
               cleanMetaRefresh();
               var bad = document.querySelectorAll('iframe[src*="doubleclick"],iframe[src*="googlesyndication"],iframe[src*="exoclick"],iframe[src*="juicyads"],iframe[src*="adsterra"],iframe[src*="popads"],iframe[src*="realsrv"],iframe[src*="magsrv"],iframe[src*="tsyndicate"],ins.adsbygoogle');
@@ -150,6 +178,7 @@ object PrivacyScripts {
               cleanAdNodes();
             }
 
+            // Block common popunder globals
             ['PopAds', 'PopCash', 'popns', '_pop', 'exoNoExternalUI38djdj', 'ad_pop'].forEach(function(g){
               try {
                 Object.defineProperty(window, g, { value: undefined, writable: false, configurable: false });
