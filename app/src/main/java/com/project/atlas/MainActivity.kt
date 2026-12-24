@@ -105,6 +105,7 @@ import com.project.atlas.core.NetworkLogStore
 import com.project.atlas.core.PrivacyScripts
 import com.project.atlas.core.TtsReaderController
 import com.project.atlas.core.HomeSwipeHelper
+import com.project.atlas.core.SearchSuggestions
 import com.project.atlas.core.UrlUtils
 import com.project.atlas.ui.EdgeSwipeIndicatorView
 import com.project.atlas.core.UserAgentPreset
@@ -415,6 +416,7 @@ class MainActivity : AppCompatActivity() {
     private var lastToolbarPos: String? = null
     private var activeDownloadBanner: View? = null
     private var dismissDownloadBannerRunnable: Runnable? = null
+    private var omniboxSuggestRunnable: Runnable? = null
 
     private val dataHubLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -1930,10 +1932,14 @@ class MainActivity : AppCompatActivity() {
         return popupTab
     }
 
-    /** Sugestoes da omnibox: favoritos e historico que contem o texto digitado (ate 6). */
+    /** Sugestoes da omnibox: favoritos/historico locais + sugestoes ao vivo do motor de busca. */
     private fun refreshOmniboxSuggestions(query: String) {
+        omniboxSuggestRunnable?.let { uiHandler.removeCallbacks(it) }
+        omniboxSuggestRunnable = null
+        SearchSuggestions.cancelPending()
         omniboxSuggestions.removeAllViews()
-        val needle = query.trim().lowercase()
+        val trimmed = query.trim()
+        val needle = trimmed.lowercase()
         if (needle.isEmpty()) {
             omniboxSuggestions.visibility = View.GONE
             return
@@ -1942,16 +1948,63 @@ class MainActivity : AppCompatActivity() {
         val picks = mutableListOf<SavedItem>()
         val source = runCatching { Store.bookmarks(this) + Store.history(this) }.getOrDefault(emptyList())
         for (item in source) {
-            if (picks.size >= 6) break
+            if (picks.size >= 4) break
             val hit = item.url.lowercase().contains(needle) || item.title.lowercase().contains(needle)
             if (hit && seen.add(item.url)) picks.add(item)
         }
-        if (picks.isEmpty()) {
-            omniboxSuggestions.visibility = View.GONE
-            return
-        }
         for (item in picks) omniboxSuggestions.addView(suggestionRow(item))
-        omniboxSuggestions.visibility = View.VISIBLE
+        omniboxSuggestions.visibility = if (picks.isNotEmpty()) View.VISIBLE else View.GONE
+
+        // Skip remote suggestions when typing a full URL or local host
+        val looksLikeUrl = needle.startsWith("http://") || needle.startsWith("https://") ||
+            (!needle.contains(' ') && needle.contains('.') && needle.length >= 4)
+        if (!looksLikeUrl && trimmed.length >= 2) {
+            val task = Runnable {
+                val engine = AppSettings.searchEngine(this)
+                SearchSuggestions.fetchAsync(trimmed, engine, maxItems = 6) { origQuery, webList ->
+                    if (omniboxOverlay.visibility != View.VISIBLE) return@fetchAsync
+                    if (omniboxInput.text?.toString()?.trim() != origQuery.trim()) return@fetchAsync
+                    if (webList.isEmpty()) return@fetchAsync
+                    omniboxSuggestions.removeAllViews()
+                    for (item in picks) omniboxSuggestions.addView(suggestionRow(item))
+                    for (text in webList) omniboxSuggestions.addView(webSuggestionRow(text))
+                    omniboxSuggestions.visibility = View.VISIBLE
+                }
+            }
+            omniboxSuggestRunnable = task
+            uiHandler.postDelayed(task, 160L)
+        }
+    }
+
+    private fun webSuggestionRow(text: String): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(11), dp(16), dp(11))
+            setOnClickListener {
+                closeOmnibox()
+                val target = UrlUtils.toUrl(text, AppSettings.searchEngine(this@MainActivity), AppSettings.customSearchUrl(this@MainActivity)) ?: UrlUtils.HOME_URL
+                loadInCurrentTab(target)
+            }
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(R.drawable.ic_search)
+            setColorFilter(getColor(R.color.text_secondary))
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+                marginEnd = dp(12)
+            }
+        }
+        val label = TextView(this).apply {
+            this.text = text
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            textSize = 14f
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        row.addView(icon)
+        row.addView(label)
+        return row
     }
 
     private fun suggestionRow(item: SavedItem): View {
@@ -4048,7 +4101,10 @@ class MainActivity : AppCompatActivity() {
                     "image_mode" -> executeMenuAction("show_images")
                     "page_info" -> currentTab()?.url?.let { showSiteSettingsDialog(it) }
                     "mark_ad" -> executeMenuAction("mark_ad")
-                    "select_text" -> Toast.makeText(this, "Selecione o texto na página", Toast.LENGTH_SHORT).show()
+                    "select_text" -> {
+                        currentTab()?.webView?.evaluateJavascript(PrivacyScripts.FREE_SELECT_JS, null)
+                        Toast.makeText(this, "Seleção livre ativada na página", Toast.LENGTH_SHORT).show()
+                    }
                     "scan_qr" -> executeMenuAction("qr")
                 }
             }

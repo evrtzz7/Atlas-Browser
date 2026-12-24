@@ -1,18 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string-array name="engine_names">
-        <item>DuckDuckGo</item>
         <item>Google</item>
+        <item>DuckDuckGo</item>
         <item>Bing</item>
         <item>Brave Search</item>
+        <item>Startpage</item>
+        <item>Qwant</item>
+        <item>Yahoo Brasil</item>
+        <item>Yandex</item>
         <item>Ecosia</item>
         <item>Personalizado</item>
     </string-array>
     <string-array name="engine_values">
-        <item>duckduckgo</item>
         <item>google</item>
+        <item>duckduckgo</item>
         <item>bing</item>
         <item>brave</item>
+        <item>startpage</item>
+        <item>qwant</item>
+        <item>yahoo</item>
+        <item>yandex</item>
         <item>ecosia</item>
         <item>custom</item>
     </string-array>

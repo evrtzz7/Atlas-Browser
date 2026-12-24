@@ -108,6 +108,36 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.Atlas" />
 
+        <activity
+            android:name=".PdfViewerActivity"
+            android:exported="false"
+            android:label="Leitor PDF"
+            android:parentActivityName=".MainActivity" />
+
+        <receiver
+            android:name=".widget.SearchWidgetProvider"
+            android:exported="true"
+            android:label="Busca Atlas">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_search_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.TransparentSearchWidgetProvider"
+            android:exported="true"
+            android:label="Busca Atlas (Transparente)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_search_transparent_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

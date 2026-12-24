@@ -67,23 +67,52 @@ object UrlUtils {
         if (!text.contains(' ') && text.contains('.') && !text.endsWith('.')) {
             return "https://$text"
         }
+        // Quick bang shortcuts (e.g. "yt musica", "gh atlas", "w brasil", "ddg privacidade")
+        resolveBang(text)?.let { return it }
         return searchUrl(engine, text, customSearchTemplate)
+    }
+
+    private fun resolveBang(text: String): String? {
+        val sp = text.indexOf(' ')
+        if (sp <= 0 || sp >= text.length - 1) return null
+        val prefix = text.substring(0, sp).lowercase(Locale.ROOT)
+        val term = text.substring(sp + 1).trim()
+        if (term.isEmpty()) return null
+        val q = URLEncoder.encode(term, "UTF-8")
+        return when (prefix) {
+            "g" -> "https://www.google.com/search?hl=pt-BR&q=$q"
+            "yt" -> "https://www.youtube.com/results?search_query=$q"
+            "gh" -> "https://github.com/search?q=$q"
+            "w" -> "https://pt.wikipedia.org/w/index.php?search=$q"
+            "ddg" -> "https://duckduckgo.com/?q=$q"
+            "b" -> "https://www.bing.com/search?q=$q"
+            "br" -> "https://search.brave.com/search?q=$q"
+            "y" -> "https://yandex.com/search/?text=$q"
+            "sp" -> "https://www.startpage.com/do/search?query=$q"
+            "q" -> "https://www.qwant.com/?q=$q"
+            else -> null
+        }
     }
 
     fun searchUrl(engine: String, query: String, customTemplate: String = ""): String {
         val q = URLEncoder.encode(query, "UTF-8")
-        return when (engine) {
-            "google" -> "https://www.google.com/search?q=$q"
+        return when (engine.lowercase(Locale.ROOT)) {
+            "google" -> "https://www.google.com/search?hl=pt-BR&q=$q"
             "bing" -> "https://www.bing.com/search?q=$q"
             "brave" -> "https://search.brave.com/search?q=$q"
+            "duckduckgo" -> "https://duckduckgo.com/?q=$q"
             "ecosia" -> "https://www.ecosia.org/search?q=$q"
+            "yahoo" -> "https://br.search.yahoo.com/search?p=$q"
+            "yandex" -> "https://yandex.com/search/?text=$q"
+            "startpage" -> "https://www.startpage.com/do/search?query=$q"
+            "qwant" -> "https://www.qwant.com/?q=$q"
             "custom" -> {
                 val tpl = customTemplate.trim()
                 if (tpl.contains("%s")) tpl.replace("%s", q)
                 else if (tpl.startsWith("http://") || tpl.startsWith("https://")) "$tpl$q"
-                else "https://duckduckgo.com/?q=$q"
+                else "https://www.google.com/search?hl=pt-BR&q=$q"
             }
-            else -> "https://duckduckgo.com/?q=$q"
+            else -> "https://www.google.com/search?hl=pt-BR&q=$q"
         }
     }
 }

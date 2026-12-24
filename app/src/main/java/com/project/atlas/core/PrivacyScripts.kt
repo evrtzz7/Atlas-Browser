@@ -291,6 +291,28 @@ object PrivacyScripts {
         })();
     """.trimIndent()
 
+    val FREE_SELECT_JS: String = """
+        (function(){
+          try {
+            var id = '__atlas_free_select';
+            var st = document.getElementById(id);
+            if (!st) {
+              st = document.createElement('style');
+              st.id = id;
+              st.textContent = '*{-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important;}';
+              (document.head || document.documentElement).appendChild(st);
+            }
+            ['selectstart', 'copy', 'cut', 'contextmenu', 'dragstart'].forEach(function(ev){
+              window.addEventListener(ev, function(e){ e.stopPropagation(); }, true);
+            });
+            document.onselectstart = null;
+            document.oncopy = null;
+            document.oncontextmenu = null;
+            return 'ON';
+          } catch(e) { return 'ERR'; }
+        })();
+    """.trimIndent()
+
     val THEME_COLOR_JS: String = """
         (function(){
           var m = document.querySelector('meta[name="theme-color"]');
