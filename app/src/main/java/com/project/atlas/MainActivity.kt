@@ -27,6 +27,7 @@ import android.text.TextWatcher
 import android.text.TextUtils
 import com.project.atlas.data.SavedItem
 import android.view.Gravity
+import android.view.GestureDetector
 import androidx.appcompat.widget.PopupMenu
 import android.view.ContextThemeWrapper
 import android.view.KeyEvent
@@ -300,6 +301,10 @@ class MainActivity : AppCompatActivity() {
     private val hideVideoHudRunnable = Runnable {
         videoHudPill?.visibility = View.GONE
     }
+    private val notifPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { _ -> }
+
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private val webPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -554,6 +559,11 @@ class MainActivity : AppCompatActivity() {
         window.decorView.post {
             if (pendingMask != 0) {
                 DataCleaner.applyNow(this, pendingMask, null)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                runCatching { notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
         }
     }
@@ -874,7 +884,8 @@ class MainActivity : AppCompatActivity() {
         }
         exitVideoFullscreen()
         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        uiHandler.removeCallbacks(detectorPillRunnable)
+        uiHandler.removeCallbacksAndMessages(null)
+        videoOverlayHandler.removeCallbacksAndMessages(null)
         resetBarSwipe()
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
@@ -886,6 +897,7 @@ class MainActivity : AppCompatActivity() {
         tabs.forEach { tab ->
             runCatching {
                 tab.webView.stopLoading()
+                (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
                 tab.webView.destroy()
             }
         }
@@ -2583,6 +2595,40 @@ class MainActivity : AppCompatActivity() {
         videoOverlayHandler.postDelayed(hideVideoHudRunnable, 1_100L)
     }
 
+    private fun seekActiveVideo(deltaSeconds: Int) {
+        if (deltaSeconds == 0) return
+        val js = """
+            (function() {
+              var fs = document.fullscreenElement || document.webkitFullscreenElement;
+              var scope = fs || document;
+              var v = (fs && fs.tagName === 'VIDEO') ? fs : null;
+              if (!v) {
+                var list = scope.querySelectorAll('video');
+                for (var i = 0; i < list.length; i++) {
+                  if (!list[i].paused && !list[i].ended) { v = list[i]; break; }
+                }
+                if (!v && list.length > 0) v = list[0];
+              }
+              if (!v && fs) {
+                var all = document.querySelectorAll('video');
+                for (var j = 0; j < all.length; j++) {
+                  if (!all[j].paused && !all[j].ended) { v = all[j]; break; }
+                }
+                if (!v && all.length > 0) v = all[0];
+              }
+              if (!v) return false;
+              var target = (v.currentTime || 0) + ($deltaSeconds);
+              if (target < 0) target = 0;
+              if (isFinite(v.duration) && v.duration > 0 && target > v.duration) target = v.duration;
+              v.currentTime = target;
+              return true;
+            })();
+        """.trimIndent()
+        currentTab()?.webView?.evaluateJavascript(js, null)
+        val label = if (deltaSeconds > 0) "+${deltaSeconds}s" else "${deltaSeconds}s"
+        showVideoHud(label)
+    }
+
     private fun attachVideoOverlay(container: FrameLayout) {
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -2592,9 +2638,47 @@ class MainActivity : AppCompatActivity() {
         var downY = 0f
         var startBrightness = 0.5f
         var startVolume = 0
-        var activeGesture = 0 // 0=none, 1=brightness, 2=volume
+        var pendingSeekSec = 0
+        var activeGesture = 0 // 0=none, 1=brightness, 2=volume, 3=horizontal seek
+
+        val hitRect = Rect()
+        val isOnVideoButton: (Float, Float) -> Boolean = { x, y ->
+            val onControls = videoControlsBar?.takeIf { it.visibility == View.VISIBLE }?.let { bar ->
+                bar.getHitRect(hitRect)
+                hitRect.contains(x.toInt(), y.toInt())
+            } == true
+            val onReveal = videoOverlayRoot?.findViewWithTag<View>("video_reveal_btn")?.let { btn ->
+                btn.getHitRect(hitRect)
+                hitRect.contains(x.toInt(), y.toInt())
+            } == true
+            onControls || onReveal
+        }
+
+        val doubleTapDetector = GestureDetector(
+            this,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent): Boolean = true
+
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (videoScreenLocked) return false
+                    if (isOnVideoButton(e.x, e.y)) return false
+                    val rootW = videoOverlayRoot?.width ?: resources.displayMetrics.widthPixels
+                    val delta = if (e.x < rootW / 2f) -10 else 10
+                    seekActiveVideo(delta)
+                    scheduleHideVideoControls()
+                    return true
+                }
+            }
+        )
 
         val overlay = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (!videoScreenLocked) {
+                    doubleTapDetector.onTouchEvent(ev)
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+
             override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
                 if (videoScreenLocked) return false
                 when (ev.actionMasked) {
@@ -2602,6 +2686,7 @@ class MainActivity : AppCompatActivity() {
                         downX = ev.x
                         downY = ev.y
                         activeGesture = 0
+                        pendingSeekSec = 0
                         val lp = window.attributes
                         startBrightness = if (lp.screenBrightness in 0.01f..1.0f) lp.screenBrightness else 0.5f
                         startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -2614,6 +2699,10 @@ class MainActivity : AppCompatActivity() {
                             activeGesture = if (downX < width / 2f) 1 else 2
                             return true
                         }
+                        if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.25f && !isOnVideoButton(downX, downY)) {
+                            activeGesture = 3
+                            return true
+                        }
                     }
                 }
                 return false
@@ -2623,25 +2712,44 @@ class MainActivity : AppCompatActivity() {
                 if (videoScreenLocked) return true
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_MOVE -> {
-                        val dy = downY - ev.y
-                        val range = (height * 0.6f).coerceAtLeast(200f)
-                        if (activeGesture == 1) {
-                            val next = (startBrightness + dy / range).coerceIn(0.05f, 1.0f)
-                            val lp = window.attributes
-                            lp.screenBrightness = next
-                            window.attributes = lp
-                            showVideoHud("Brilho ${(next * 100f).roundToInt()}%")
-                            return true
-                        } else if (activeGesture == 2) {
-                            val delta = (dy / range) * maxVol
-                            val nextVol = (startVolume + delta).roundToInt().coerceIn(0, maxVol)
-                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
-                            val pct = ((nextVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
-                            showVideoHud("Volume $pct%")
+                        if (activeGesture == 1 || activeGesture == 2) {
+                            val dy = downY - ev.y
+                            val range = (height * 0.6f).coerceAtLeast(200f)
+                            if (activeGesture == 1) {
+                                val next = (startBrightness + dy / range).coerceIn(0.05f, 1.0f)
+                                val lp = window.attributes
+                                lp.screenBrightness = next
+                                window.attributes = lp
+                                showVideoHud("Brilho ${(next * 100f).roundToInt()}%")
+                                return true
+                            } else {
+                                val delta = (dy / range) * maxVol
+                                val nextVol = (startVolume + delta).roundToInt().coerceIn(0, maxVol)
+                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+                                val pct = ((nextVol.toFloat() / maxVol.toFloat()) * 100f).roundToInt()
+                                showVideoHud("Volume $pct%")
+                                return true
+                            }
+                        } else if (activeGesture == 3) {
+                            val dx = ev.x - downX
+                            val span = (width.coerceAtLeast(320)).toFloat()
+                            val seconds = ((dx / span) * 90f).roundToInt().coerceIn(-120, 120)
+                            pendingSeekSec = seconds
+                            val label = if (seconds >= 0) "+${seconds}s" else "${seconds}s"
+                            showVideoHud(label)
                             return true
                         }
                     }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    MotionEvent.ACTION_UP -> {
+                        if (activeGesture == 3 && pendingSeekSec != 0) {
+                            seekActiveVideo(pendingSeekSec)
+                        }
+                        pendingSeekSec = 0
+                        activeGesture = 0
+                        scheduleHideVideoControls()
+                    }
+                    MotionEvent.ACTION_CANCEL -> {
+                        pendingSeekSec = 0
                         activeGesture = 0
                         scheduleHideVideoControls()
                     }
@@ -2746,6 +2854,7 @@ class MainActivity : AppCompatActivity() {
 
         // Small always-accessible corner reveal tap zone when controls are hidden
         val revealBtn = ImageButton(this).apply {
+            tag = "video_reveal_btn"
             setImageResource(R.drawable.ic_tune)
             setColorFilter(Color.parseColor("#CCFFFFFF"))
             alpha = 0.55f
@@ -3307,7 +3416,11 @@ class MainActivity : AppCompatActivity() {
                         if (!it.isPrivate && it.url != UrlUtils.HOME_URL) {
                             Store.pushClosedTab(this, it.title, it.url, it.isPrivate)
                         }
-                        runCatching { it.webView.destroy() }
+                        runCatching {
+                            it.webView.stopLoading()
+                            (it.webView.parent as? ViewGroup)?.removeView(it.webView)
+                            it.webView.destroy()
+                        }
                     }
                     tabs.clear()
                     createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
@@ -3320,7 +3433,11 @@ class MainActivity : AppCompatActivity() {
                         if (!it.isPrivate && it.url != UrlUtils.HOME_URL) {
                             Store.pushClosedTab(this, it.title, it.url, it.isPrivate)
                         }
-                        runCatching { it.webView.destroy() }
+                        runCatching {
+                            it.webView.stopLoading()
+                            (it.webView.parent as? ViewGroup)?.removeView(it.webView)
+                            it.webView.destroy()
+                        }
                     }
                     tabs.clear()
                     tabs.add(target)
@@ -3993,7 +4110,13 @@ class MainActivity : AppCompatActivity() {
             ActionRegistry.FORWARD -> tab?.webView?.let { if (it.canGoForward()) it.goForward() }
             ActionRegistry.CLOSE_TAB -> closeTab(currentIndex)
             ActionRegistry.CLOSE_ALL_TABS -> {
-                tabs.forEach { runCatching { it.webView.destroy() } }
+                tabs.forEach {
+                    runCatching {
+                        it.webView.stopLoading()
+                        (it.webView.parent as? ViewGroup)?.removeView(it.webView)
+                        it.webView.destroy()
+                    }
+                }
                 tabs.clear()
                 createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
             }

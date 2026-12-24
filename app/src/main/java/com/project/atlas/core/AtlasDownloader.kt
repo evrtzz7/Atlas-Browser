@@ -87,7 +87,22 @@ object AtlasDownloader {
         val output: FinalOutput,
         @Volatile var writtenBytes: Long = 0L,
         @Volatile var lastUpdateMs: Long = 0L,
+        @Volatile var lastSampleBytes: Long = 0L,
+        @Volatile var smoothedSpeedBps: Double = 0.0,
         @Volatile var closed: Boolean = false
+    )
+
+    data class DownloadProgress(
+        val id: Long,
+        val filename: String,
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val speedBytesPerSec: Long,
+        val etaSeconds: Long,
+        val status: DownloadStatus,
+        val canPauseResume: Boolean = true,
+        val localUri: String? = null,
+        val mimeType: String? = null
     )
 
     data class CompletedDownload(
@@ -214,6 +229,20 @@ object AtlasDownloader {
             )
         )
         toast(appCtx, "Baixando: $safeName")
+        emitProgress(
+            appCtx,
+            DownloadProgress(
+                id = downloadId,
+                filename = safeName,
+                downloadedBytes = 0L,
+                totalBytes = -1L,
+                speedBytesPerSec = 0L,
+                etaSeconds = -1L,
+                status = DownloadStatus.RUNNING,
+                canPauseResume = true,
+                mimeType = safeMime
+            )
+        )
 
         launchDownloadWorker(appCtx, task, isResumeAttempt = false)
         return true
@@ -228,12 +257,27 @@ object AtlasDownloader {
         if (!task.running.get()) return false
         task.pauseRequested.set(true)
         disconnectAsync(task)
+        val saved = partFileFor(appCtx, id).let { if (it.exists()) it.length() else 0L }
         DownloadStore.updateProgress(
             ctx = appCtx,
             id = id,
-            downloadedBytes = partFileFor(appCtx, id).let { if (it.exists()) it.length() else 0L },
+            downloadedBytes = saved,
             totalBytes = -1L,
             status = DownloadStatus.PAUSED
+        )
+        emitProgress(
+            appCtx,
+            DownloadProgress(
+                id = id,
+                filename = task.filename,
+                downloadedBytes = saved,
+                totalBytes = DownloadStore.list(appCtx).firstOrNull { it.id == id }?.sizeBytes ?: -1L,
+                speedBytesPerSec = 0L,
+                etaSeconds = -1L,
+                status = DownloadStatus.PAUSED,
+                canPauseResume = true,
+                mimeType = task.mimeType
+            )
         )
         return true
     }
@@ -291,6 +335,20 @@ object AtlasDownloader {
             status = DownloadStatus.RUNNING
         )
         toast(appCtx, if (offset > 0L) "Retomando: ${task.filename}" else "Baixando: ${task.filename}")
+        emitProgress(
+            appCtx,
+            DownloadProgress(
+                id = id,
+                filename = task.filename,
+                downloadedBytes = offset,
+                totalBytes = record?.sizeBytes ?: -1L,
+                speedBytesPerSec = 0L,
+                etaSeconds = -1L,
+                status = DownloadStatus.RUNNING,
+                canPauseResume = true,
+                mimeType = task.mimeType
+            )
+        )
 
         launchDownloadWorker(appCtx, task, isResumeAttempt = offset > 0L)
         return true
@@ -322,6 +380,19 @@ object AtlasDownloader {
                     totalBytes = -1L,
                     status = DownloadStatus.CANCELLED
                 )
+                emitProgress(
+                    appCtx,
+                    DownloadProgress(
+                        id = id,
+                        filename = task.filename,
+                        downloadedBytes = 0L,
+                        totalBytes = -1L,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = -1L,
+                        status = DownloadStatus.CANCELLED,
+                        canPauseResume = false
+                    )
+                )
             }
             return true
         }
@@ -329,12 +400,26 @@ object AtlasDownloader {
         if (partFile.exists()) {
             runCatching { partFile.delete() }
         }
+        val cancelledName = DownloadStore.list(appCtx).firstOrNull { it.id == id }?.filename ?: "download"
         DownloadStore.updateProgress(
             ctx = appCtx,
             id = id,
             downloadedBytes = 0L,
             totalBytes = -1L,
             status = DownloadStatus.CANCELLED
+        )
+        emitProgress(
+            appCtx,
+            DownloadProgress(
+                id = id,
+                filename = cancelledName,
+                downloadedBytes = 0L,
+                totalBytes = -1L,
+                speedBytesPerSec = 0L,
+                etaSeconds = -1L,
+                status = DownloadStatus.CANCELLED,
+                canPauseResume = false
+            )
         )
         return true
     }
@@ -472,6 +557,20 @@ object AtlasDownloader {
                 )
             )
             toast(appCtx, "Baixando: $safeName")
+            emitProgress(
+                appCtx,
+                DownloadProgress(
+                    id = downloadId,
+                    filename = safeName,
+                    downloadedBytes = 0L,
+                    totalBytes = if (totalSize > 0L) totalSize else -1L,
+                    speedBytesPerSec = 0L,
+                    etaSeconds = -1L,
+                    status = DownloadStatus.RUNNING,
+                    canPauseResume = false,
+                    mimeType = resolvedMime
+                )
+            )
             downloadId
         } catch (e: Exception) {
             toast(appCtx, "Erro ao iniciar blob: ${e.message ?: "falha de escrita"}")
@@ -492,13 +591,41 @@ object AtlasDownloader {
                     session.writtenBytes += bytes.size.toLong()
                     val now = System.currentTimeMillis()
                     if (now - session.lastUpdateMs >= PROGRESS_INTERVAL_MS) {
+                        val dtMs = (now - session.lastUpdateMs).coerceAtLeast(1L)
+                        if (session.lastUpdateMs > 0L) {
+                            val deltaBytes = (session.writtenBytes - session.lastSampleBytes).coerceAtLeast(0L)
+                            val instantBps = (deltaBytes * 1000.0) / dtMs.toDouble()
+                            session.smoothedSpeedBps = if (session.smoothedSpeedBps <= 0.0) {
+                                instantBps
+                            } else {
+                                session.smoothedSpeedBps * 0.7 + instantBps * 0.3
+                            }
+                        }
                         session.lastUpdateMs = now
+                        session.lastSampleBytes = session.writtenBytes
+                        val total = if (session.totalExpected > 0L) session.totalExpected else -1L
+                        val speed = session.smoothedSpeedBps.toLong()
+                        val eta = computeEtaSeconds(session.writtenBytes, total, speed)
                         DownloadStore.updateProgress(
                             ctx = appCtx,
                             id = session.id,
                             downloadedBytes = session.writtenBytes,
-                            totalBytes = if (session.totalExpected > 0L) session.totalExpected else -1L,
+                            totalBytes = total,
                             status = DownloadStatus.RUNNING
+                        )
+                        emitProgress(
+                            appCtx,
+                            DownloadProgress(
+                                id = session.id,
+                                filename = session.filename,
+                                downloadedBytes = session.writtenBytes,
+                                totalBytes = total,
+                                speedBytesPerSec = speed,
+                                etaSeconds = eta,
+                                status = DownloadStatus.RUNNING,
+                                canPauseResume = false,
+                                mimeType = session.mimeType
+                            )
                         )
                     }
                 }
@@ -531,6 +658,21 @@ object AtlasDownloader {
                     localUri = uriStr,
                     mimeType = session.mimeType
                 )
+                emitProgress(
+                    appCtx,
+                    DownloadProgress(
+                        id = session.id,
+                        filename = session.filename,
+                        downloadedBytes = size,
+                        totalBytes = size,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = 0L,
+                        status = DownloadStatus.COMPLETED,
+                        canPauseResume = false,
+                        localUri = uriStr,
+                        mimeType = session.mimeType
+                    )
+                )
                 notifyCompleted(
                     CompletedDownload(
                         id = session.id,
@@ -550,6 +692,20 @@ object AtlasDownloader {
                     totalBytes = -1L,
                     status = DownloadStatus.FAILED
                 )
+                emitProgress(
+                    appCtx,
+                    DownloadProgress(
+                        id = session.id,
+                        filename = session.filename,
+                        downloadedBytes = session.writtenBytes,
+                        totalBytes = -1L,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = -1L,
+                        status = DownloadStatus.FAILED,
+                        canPauseResume = false,
+                        mimeType = session.mimeType
+                    )
+                )
                 toast(appCtx, "Falha ao finalizar blob: ${e.message ?: "erro"}")
                 false
             }
@@ -564,12 +720,27 @@ object AtlasDownloader {
             session.closed = true
             runCatching { session.output.stream.close() }
             cleanupOutput(appCtx, session.output.mediaUri, session.output.legacyFile)
+            val isUserCancel = reason == "Download cancelado"
             DownloadStore.updateProgress(
                 ctx = appCtx,
                 id = session.id,
                 downloadedBytes = session.writtenBytes,
                 totalBytes = -1L,
-                status = DownloadStatus.FAILED
+                status = if (isUserCancel) DownloadStatus.CANCELLED else DownloadStatus.FAILED
+            )
+            emitProgress(
+                appCtx,
+                DownloadProgress(
+                    id = session.id,
+                    filename = session.filename,
+                    downloadedBytes = session.writtenBytes,
+                    totalBytes = -1L,
+                    speedBytesPerSec = 0L,
+                    etaSeconds = -1L,
+                    status = if (isUserCancel) DownloadStatus.CANCELLED else DownloadStatus.FAILED,
+                    canPauseResume = false,
+                    mimeType = session.mimeType
+                )
             )
             if (!reason.isNullOrBlank()) {
                 toast(appCtx, "Falha no download blob: $reason")
@@ -868,6 +1039,21 @@ object AtlasDownloader {
                     localUri = outUri.toString(),
                     mimeType = result.mimeType
                 )
+                emitProgress(
+                    appCtx,
+                    DownloadProgress(
+                        id = task.id,
+                        filename = task.filename,
+                        downloadedBytes = finalSize,
+                        totalBytes = finalSize,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = 0L,
+                        status = DownloadStatus.COMPLETED,
+                        canPauseResume = false,
+                        localUri = outUri.toString(),
+                        mimeType = result.mimeType
+                    )
+                )
                 notifyCompleted(
                     CompletedDownload(
                         id = task.id,
@@ -880,12 +1066,27 @@ object AtlasDownloader {
                 return
             } catch (_: DownloadPausedException) {
                 val saved = if (partFile.exists()) partFile.length() else 0L
+                val knownTotal = DownloadStore.list(appCtx).firstOrNull { it.id == task.id }?.sizeBytes ?: -1L
                 DownloadStore.updateProgress(
                     ctx = appCtx,
                     id = task.id,
                     downloadedBytes = saved,
-                    totalBytes = -1L,
+                    totalBytes = knownTotal,
                     status = DownloadStatus.PAUSED
+                )
+                emitProgress(
+                    appCtx,
+                    DownloadProgress(
+                        id = task.id,
+                        filename = task.filename,
+                        downloadedBytes = saved,
+                        totalBytes = knownTotal,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = -1L,
+                        status = DownloadStatus.PAUSED,
+                        canPauseResume = true,
+                        mimeType = task.mimeType
+                    )
                 )
                 toast(appCtx, "Download pausado: ${task.filename}")
                 return
@@ -899,17 +1100,46 @@ object AtlasDownloader {
                     totalBytes = -1L,
                     status = DownloadStatus.CANCELLED
                 )
+                emitProgress(
+                    appCtx,
+                    DownloadProgress(
+                        id = task.id,
+                        filename = task.filename,
+                        downloadedBytes = 0L,
+                        totalBytes = -1L,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = -1L,
+                        status = DownloadStatus.CANCELLED,
+                        canPauseResume = false,
+                        mimeType = task.mimeType
+                    )
+                )
                 toast(appCtx, "Download cancelado: ${task.filename}")
                 return
             } catch (e: Exception) {
                 if (task.pauseRequested.get()) {
                     val saved = if (partFile.exists()) partFile.length() else 0L
+                    val knownTotal = DownloadStore.list(appCtx).firstOrNull { it.id == task.id }?.sizeBytes ?: -1L
                     DownloadStore.updateProgress(
                         ctx = appCtx,
                         id = task.id,
                         downloadedBytes = saved,
-                        totalBytes = -1L,
+                        totalBytes = knownTotal,
                         status = DownloadStatus.PAUSED
+                    )
+                    emitProgress(
+                        appCtx,
+                        DownloadProgress(
+                            id = task.id,
+                            filename = task.filename,
+                            downloadedBytes = saved,
+                            totalBytes = knownTotal,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = -1L,
+                            status = DownloadStatus.PAUSED,
+                            canPauseResume = true,
+                            mimeType = task.mimeType
+                        )
                     )
                     toast(appCtx, "Download pausado: ${task.filename}")
                     return
@@ -923,6 +1153,20 @@ object AtlasDownloader {
                         downloadedBytes = 0L,
                         totalBytes = -1L,
                         status = DownloadStatus.CANCELLED
+                    )
+                    emitProgress(
+                        appCtx,
+                        DownloadProgress(
+                            id = task.id,
+                            filename = task.filename,
+                            downloadedBytes = 0L,
+                            totalBytes = -1L,
+                            speedBytesPerSec = 0L,
+                            etaSeconds = -1L,
+                            status = DownloadStatus.CANCELLED,
+                            canPauseResume = false,
+                            mimeType = task.mimeType
+                        )
                     )
                     toast(appCtx, "Download cancelado: ${task.filename}")
                     return
@@ -943,6 +1187,20 @@ object AtlasDownloader {
                     downloadedBytes = saved,
                     totalBytes = -1L,
                     status = DownloadStatus.FAILED
+                )
+                emitProgress(
+                    appCtx,
+                    DownloadProgress(
+                        id = task.id,
+                        filename = task.filename,
+                        downloadedBytes = saved,
+                        totalBytes = -1L,
+                        speedBytesPerSec = 0L,
+                        etaSeconds = -1L,
+                        status = DownloadStatus.FAILED,
+                        canPauseResume = true,
+                        mimeType = task.mimeType
+                    )
                 )
                 val reason = e.message?.takeIf { it.isNotBlank() } ?: "Erro de rede"
                 toast(appCtx, "Falha no download: $reason")
@@ -1085,6 +1343,8 @@ object AtlasDownloader {
 
             partFile.parentFile?.let { if (!it.exists()) it.mkdirs() }
             var lastUpdate = 0L
+            var lastSampleBytes = written
+            var smoothedSpeedBps = 0.0
             val buffer = ByteArray(BUFFER_SIZE)
 
             activeConn.inputStream.use { input ->
@@ -1097,7 +1357,20 @@ object AtlasDownloader {
                         written += read
                         val now = System.currentTimeMillis()
                         if (now - lastUpdate >= PROGRESS_INTERVAL_MS) {
+                            if (lastUpdate > 0L) {
+                                val dtMs = (now - lastUpdate).coerceAtLeast(1L)
+                                val deltaBytes = (written - lastSampleBytes).coerceAtLeast(0L)
+                                val instantBps = (deltaBytes * 1000.0) / dtMs.toDouble()
+                                smoothedSpeedBps = if (smoothedSpeedBps <= 0.0) {
+                                    instantBps
+                                } else {
+                                    smoothedSpeedBps * 0.7 + instantBps * 0.3
+                                }
+                            }
                             lastUpdate = now
+                            lastSampleBytes = written
+                            val speedBps = smoothedSpeedBps.toLong()
+                            val etaSec = computeEtaSeconds(written, totalBytes, speedBps)
                             DownloadStore.updateProgress(
                                 ctx = appCtx,
                                 id = task.id,
@@ -1105,6 +1378,20 @@ object AtlasDownloader {
                                 totalBytes = totalBytes,
                                 status = DownloadStatus.RUNNING,
                                 mimeType = serverMime
+                            )
+                            emitProgress(
+                                appCtx,
+                                DownloadProgress(
+                                    id = task.id,
+                                    filename = task.filename,
+                                    downloadedBytes = written,
+                                    totalBytes = totalBytes,
+                                    speedBytesPerSec = speedBps,
+                                    etaSeconds = etaSec,
+                                    status = DownloadStatus.RUNNING,
+                                    canPauseResume = true,
+                                    mimeType = serverMime
+                                )
                             )
                         }
                     }
@@ -1349,6 +1636,16 @@ object AtlasDownloader {
             .replace("\u2028", "\\u2028")
             .replace("\u2029", "\\u2029")
         return "'$escaped'"
+    }
+
+    private fun emitProgress(appCtx: Context, progress: DownloadProgress) {
+        DownloadService.publish(appCtx, progress)
+    }
+
+    private fun computeEtaSeconds(downloaded: Long, total: Long, speedBps: Long): Long {
+        if (total <= 0L || speedBps <= 0L) return -1L
+        val remaining = (total - downloaded).coerceAtLeast(0L)
+        return remaining / speedBps
     }
 
     private fun notifyCompleted(item: CompletedDownload) {

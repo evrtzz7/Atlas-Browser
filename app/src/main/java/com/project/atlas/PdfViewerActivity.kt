@@ -27,6 +27,8 @@ class PdfViewerActivity : AppCompatActivity() {
 
     private var fileDescriptor: ParcelFileDescriptor? = null
     private var renderer: PdfRenderer? = null
+    private var recyclerView: RecyclerView? = null
+    private var pdfAdapter: PdfPagesAdapter? = null
     private var pdfUri: Uri? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,10 +81,34 @@ class PdfViewerActivity : AppCompatActivity() {
             }
         }
 
+        val openExternalBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_open_external)
+            setColorFilter(Color.WHITE)
+            setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Abrir em app externo"
+            val p = (6 * resources.displayMetrics.density).toInt()
+            setPadding(p, p, p, p)
+            setOnClickListener {
+                val u = pdfUri ?: return@setOnClickListener
+                runCatching {
+                    val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(u, "application/pdf")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(viewIntent, "Abrir PDF com"))
+                }.onFailure {
+                    Toast.makeText(this@PdfViewerActivity, "Nenhum app externo encontrado para PDF", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         val shareBtn = ImageButton(this).apply {
             setImageResource(R.drawable.ic_share)
             setColorFilter(Color.WHITE)
             setBackgroundColor(Color.TRANSPARENT)
+            contentDescription = "Compartilhar PDF"
+            val p = (6 * resources.displayMetrics.density).toInt()
+            setPadding(p, p, p, p)
             setOnClickListener {
                 val u = pdfUri ?: return@setOnClickListener
                 runCatching {
@@ -99,6 +125,7 @@ class PdfViewerActivity : AppCompatActivity() {
         bar.addView(backBtn)
         bar.addView(titleView)
         bar.addView(pageCounter)
+        bar.addView(openExternalBtn)
         bar.addView(shareBtn)
         root.addView(bar)
 
@@ -139,7 +166,10 @@ class PdfViewerActivity : AppCompatActivity() {
         val total = opened.pageCount
         pageCounter.text = if (total > 0) "1 / $total" else "0 / 0"
 
-        recycler.adapter = PdfPagesAdapter(opened, resources.displayMetrics.widthPixels)
+        val adapter = PdfPagesAdapter(opened, resources.displayMetrics.widthPixels)
+        pdfAdapter = adapter
+        recyclerView = recycler
+        recycler.adapter = adapter
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
                 val first = lm.findFirstVisibleItemPosition()
@@ -151,7 +181,22 @@ class PdfViewerActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        runCatching { renderer?.close() }
+        pdfAdapter?.markClosing()
+        recyclerView?.let { rv ->
+            for (i in 0 until rv.childCount) {
+                val vh = rv.getChildViewHolder(rv.getChildAt(i)) as? PdfPagesAdapter.PageVH
+                if (vh != null) pdfAdapter?.recycleHolder(vh)
+            }
+            rv.adapter = null
+            rv.recycledViewPool.clear()
+        }
+        recyclerView = null
+        pdfAdapter = null
+        renderer?.let { r ->
+            synchronized(r) {
+                runCatching { r.close() }
+            }
+        }
         runCatching { fileDescriptor?.close() }
         renderer = null
         fileDescriptor = null
@@ -163,7 +208,27 @@ class PdfViewerActivity : AppCompatActivity() {
         private val targetWidth: Int
     ) : RecyclerView.Adapter<PdfPagesAdapter.PageVH>() {
 
-        class PageVH(val container: FrameLayout, val image: ImageView) : RecyclerView.ViewHolder(container)
+        @Volatile
+        private var closing = false
+
+        fun markClosing() {
+            closing = true
+        }
+
+        class PageVH(
+            val container: FrameLayout,
+            val image: ImageView,
+            var renderedBitmap: Bitmap? = null
+        ) : RecyclerView.ViewHolder(container)
+
+        fun recycleHolder(holder: PageVH) {
+            holder.image.setImageDrawable(null)
+            val bmp = holder.renderedBitmap
+            holder.renderedBitmap = null
+            if (bmp != null && !bmp.isRecycled) {
+                bmp.recycle()
+            }
+        }
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PageVH {
             val pad = (8 * parent.resources.displayMetrics.density).toInt()
@@ -186,24 +251,49 @@ class PdfViewerActivity : AppCompatActivity() {
             return PageVH(frame, iv)
         }
 
-        override fun getItemCount(): Int = renderer.pageCount
+        override fun getItemCount(): Int = if (closing) 0 else runCatching { renderer.pageCount }.getOrDefault(0)
 
         override fun onBindViewHolder(holder: PageVH, position: Int) {
+            recycleHolder(holder)
+            if (closing) return
             runCatching {
                 synchronized(renderer) {
+                    if (closing) return
                     val page = renderer.openPage(position)
                     try {
-                        val width = targetWidth.coerceIn(720, 1440)
-                        val height = (width.toFloat() * page.height / page.width.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+                        val pageW = page.width.coerceAtLeast(1)
+                        val pageH = page.height.coerceAtLeast(1)
+                        var width = targetWidth.coerceIn(720, 1280)
+                        var height = (width.toFloat() * pageH / pageW).toInt().coerceAtLeast(1)
+                        if (height > MAX_RENDER_HEIGHT) {
+                            val scale = MAX_RENDER_HEIGHT.toFloat() / height.toFloat()
+                            height = MAX_RENDER_HEIGHT
+                            width = (width * scale).toInt().coerceAtLeast(1)
+                        }
                         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                         bmp.eraseColor(Color.WHITE)
                         page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                        holder.renderedBitmap = bmp
                         holder.image.setImageBitmap(bmp)
                     } finally {
                         page.close()
                     }
                 }
             }
+        }
+
+        override fun onViewRecycled(holder: PageVH) {
+            recycleHolder(holder)
+            super.onViewRecycled(holder)
+        }
+
+        override fun onFailedToRecycleView(holder: PageVH): Boolean {
+            recycleHolder(holder)
+            return true
+        }
+
+        companion object {
+            private const val MAX_RENDER_HEIGHT = 2600
         }
     }
 

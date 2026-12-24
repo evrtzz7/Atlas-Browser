@@ -466,12 +466,26 @@ class DownloadsActivity : AppCompatActivity() {
     private fun showItemMenu(record: DownloadRecord, anchor: View) {
         val themedCtx = ContextThemeWrapper(this, R.style.ThemeOverlay_Atlas_DarkPopupMenu)
         val popup = PopupMenu(themedCtx, anchor)
-        popup.menu.add(0, MENU_OPEN, 0, "Abrir com").setIcon(R.drawable.ic_open_external)
-        popup.menu.add(0, MENU_RENAME, 1, "Renomear").setIcon(R.drawable.ic_edit)
-        popup.menu.add(0, MENU_REDOWNLOAD, 2, "Baixar novamente").setIcon(R.drawable.ic_refresh)
-        popup.menu.add(0, MENU_COPY_LINK, 3, "Copiar link do download").setIcon(R.drawable.ic_info)
-        popup.menu.add(0, MENU_SHARE, 4, "Compartilhar").setIcon(R.drawable.ic_share)
-        popup.menu.add(0, MENU_DELETE, 5, "Excluir").setIcon(R.drawable.ic_delete)
+        val resolvedUri = DownloadStore.resolveUri(this, record)
+        val isPdfFile = resolvedUri != null && isPdf(record, resolvedUri)
+        if (record.status == DownloadStatus.RUNNING) {
+            popup.menu.add(0, MENU_PAUSE, 0, "Pausar").setIcon(R.drawable.ic_lock)
+            popup.menu.add(0, MENU_CANCEL, 1, "Cancelar").setIcon(R.drawable.ic_close)
+        } else if (record.status == DownloadStatus.PAUSED || record.status == DownloadStatus.FAILED) {
+            popup.menu.add(0, MENU_RESUME, 0, "Retomar").setIcon(R.drawable.ic_refresh)
+            popup.menu.add(0, MENU_CANCEL, 1, "Cancelar").setIcon(R.drawable.ic_close)
+        }
+        if (isPdfFile) {
+            popup.menu.add(0, MENU_OPEN, 2, "Abrir no Leitor PDF").setIcon(R.drawable.ic_reader)
+            popup.menu.add(0, MENU_OPEN_EXTERNAL, 3, "Abrir em app externo").setIcon(R.drawable.ic_open_external)
+        } else {
+            popup.menu.add(0, MENU_OPEN, 2, "Abrir com").setIcon(R.drawable.ic_open_external)
+        }
+        popup.menu.add(0, MENU_RENAME, 4, "Renomear").setIcon(R.drawable.ic_edit)
+        popup.menu.add(0, MENU_REDOWNLOAD, 5, "Baixar novamente").setIcon(R.drawable.ic_refresh)
+        popup.menu.add(0, MENU_COPY_LINK, 6, "Copiar link do download").setIcon(R.drawable.ic_info)
+        popup.menu.add(0, MENU_SHARE, 7, "Compartilhar").setIcon(R.drawable.ic_share)
+        popup.menu.add(0, MENU_DELETE, 8, "Excluir").setIcon(R.drawable.ic_delete)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             popup.setForceShowIcon(true)
@@ -487,8 +501,29 @@ class DownloadsActivity : AppCompatActivity() {
 
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
+                MENU_PAUSE -> {
+                    AtlasDownloader.pause(this, record.id)
+                    reloadData()
+                    true
+                }
+                MENU_RESUME -> {
+                    AtlasDownloader.resume(this, record.id)
+                    reloadData()
+                    refreshHandler.removeCallbacks(refreshRunnable)
+                    refreshHandler.postDelayed(refreshRunnable, 400L)
+                    true
+                }
+                MENU_CANCEL -> {
+                    AtlasDownloader.cancel(this, record.id)
+                    reloadData()
+                    true
+                }
                 MENU_OPEN -> {
                     openDownload(record)
+                    true
+                }
+                MENU_OPEN_EXTERNAL -> {
+                    openDownloadExternal(record)
                     true
                 }
                 MENU_RENAME -> {
@@ -519,8 +554,37 @@ class DownloadsActivity : AppCompatActivity() {
         popup.show()
     }
 
+    private fun isPdf(record: DownloadRecord, uri: Uri): Boolean {
+        val ext = record.filename.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val mime = record.mimeType.substringBefore(';').trim().lowercase(Locale.ROOT)
+        if (ext == "pdf" || mime == "application/pdf") return true
+        val resolved = runCatching { contentResolver.getType(uri) }.getOrNull()
+        return resolved.equals("application/pdf", ignoreCase = true)
+    }
+
     private fun openDownload(record: DownloadRecord) {
         val uri = DownloadStore.resolveUri(this, record)?.let { toShareableUri(it) }
+        if (uri == null) {
+            Toast.makeText(this, "Arquivo indisponível para abrir", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (isPdf(record, uri)) {
+            val openedLocal = runCatching {
+                val pdfIntent = Intent(this, PdfViewerActivity::class.java).apply {
+                    setDataAndType(uri, "application/pdf")
+                    putExtra(PdfViewerActivity.EXTRA_URI, uri.toString())
+                    putExtra(PdfViewerActivity.EXTRA_TITLE, record.filename)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                startActivity(pdfIntent)
+            }.isSuccess
+            if (openedLocal) return
+        }
+        openDownloadExternal(record, uri)
+    }
+
+    private fun openDownloadExternal(record: DownloadRecord, resolved: Uri? = null) {
+        val uri = resolved ?: DownloadStore.resolveUri(this, record)?.let { toShareableUri(it) }
         if (uri == null) {
             Toast.makeText(this, "Arquivo indisponível para abrir", Toast.LENGTH_SHORT).show()
             return
@@ -851,6 +915,10 @@ class DownloadsActivity : AppCompatActivity() {
         private const val MENU_COPY_LINK = 4
         private const val MENU_SHARE = 5
         private const val MENU_DELETE = 6
+        private const val MENU_OPEN_EXTERNAL = 7
+        private const val MENU_PAUSE = 8
+        private const val MENU_RESUME = 9
+        private const val MENU_CANCEL = 10
 
         private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "svg", "heic")
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "avi", "flv", "3gp")
