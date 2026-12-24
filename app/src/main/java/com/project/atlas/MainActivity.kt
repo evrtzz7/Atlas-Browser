@@ -3019,7 +3019,9 @@ class MainActivity : AppCompatActivity() {
         val metaLine = if (isBlob) "Arquivo gerado pela página · $sizeLine" else sizeLine
 
         val view = layoutInflater.inflate(R.layout.dialog_download_confirm, null)
-        view.findViewById<TextView>(R.id.dlConfirmFilename).text = fileName
+        val fileInput = view.findViewById<EditText>(R.id.dlConfirmFilename)
+        fileInput.setText(fileName)
+        fileInput.setSelection(fileName.length)
         view.findViewById<TextView>(R.id.dlConfirmMeta).text = metaLine
 
         val dialog = MaterialAlertDialogBuilder(this)
@@ -3032,18 +3034,30 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Link copiado", Toast.LENGTH_SHORT).show()
             dialog.dismiss()
         }
+        view.findViewById<TextView>(R.id.dlConfirmExternal).setOnClickListener {
+            dialog.dismiss()
+            runCatching {
+                val extIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(Intent.createChooser(extIntent, "Baixar com"))
+            }.onFailure {
+                Toast.makeText(this, "Nenhum app externo disponível para este link", Toast.LENGTH_SHORT).show()
+            }
+        }
         view.findViewById<TextView>(R.id.dlConfirmCancel).setOnClickListener {
             dialog.dismiss()
         }
         view.findViewById<TextView>(R.id.dlConfirmOk).setOnClickListener {
+            val chosenName = fileInput.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: fileName
             dialog.dismiss()
             if (isBlob) {
                 val targetWv = sourceWebView ?: currentTab()?.webView
                 if (targetWv != null) {
-                    Toast.makeText(this, "Capturando download: $fileName", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, "Capturando download: $chosenName", Toast.LENGTH_SHORT).show()
                     val js = AtlasDownloader.buildBlobDownloadJs(
                         blobUrl = url,
-                        suggestedFilename = fileName,
+                        suggestedFilename = chosenName,
                         mimeType = mimeType
                     )
                     targetWv.evaluateJavascript(js, null)
@@ -3054,7 +3068,7 @@ class MainActivity : AppCompatActivity() {
                 AtlasDownloader.start(
                     context = this,
                     rawUrl = url,
-                    suggestedFilename = fileName,
+                    suggestedFilename = chosenName,
                     mimeType = mimeType,
                     userAgent = userAgent,
                     referer = referer,

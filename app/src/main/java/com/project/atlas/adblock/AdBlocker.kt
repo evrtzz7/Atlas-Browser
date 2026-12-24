@@ -133,6 +133,10 @@ object AdBlocker {
     @Volatile var builtinEnabled: Boolean = true
         private set
 
+    @Volatile private var extraAssetDomains: Set<String> = emptySet()
+    @Volatile private var extraAssetPaths: Array<String> = emptyArray()
+    @Volatile private var assetsLoadingStarted: Boolean = false
+
     @Volatile private var snapshot: FilterSnapshot = FilterSnapshot(
         blockedDomains = coreHosts,
         whitelist = emptySet()
@@ -152,13 +156,66 @@ object AdBlocker {
         builtinEnabled = AppSettings.adblockBuiltinEnabled(ctx)
         val wl = AppSettings.adblockWhitelist(ctx).mapNotNull { normalizeHost(it) }.toSet()
         snapshot = FilterSnapshot(
-            blockedDomains = if (builtinEnabled) coreHosts else emptySet(),
+            blockedDomains = if (builtinEnabled) mergeDomains() else emptySet(),
             whitelist = wl
         )
         val sp = ctx.applicationContext.getSharedPreferences(PREF_STATS, Context.MODE_PRIVATE)
         statsPrefs = sp
         if (globalBlockedCount.get() == 0L) {
             globalBlockedCount.set(sp.getLong(KEY_TOTAL_BLOCKED, 0L))
+        }
+        loadAssetRulesAsync(ctx.applicationContext)
+    }
+
+    private fun mergeDomains(): Set<String> {
+        val extra = extraAssetDomains
+        if (extra.isEmpty()) return coreHosts
+        return HashSet<String>(coreHosts.size + extra.size).apply {
+            addAll(coreHosts)
+            addAll(extra)
+        }
+    }
+
+    private fun loadAssetRulesAsync(appCtx: Context) {
+        if (assetsLoadingStarted) return
+        synchronized(this) {
+            if (assetsLoadingStarted) return
+            assetsLoadingStarted = true
+        }
+        Thread {
+            runCatching {
+                val domains = HashSet<String>(3500)
+                val paths = ArrayList<String>(64)
+                appCtx.assets.open("adblock_rules.txt").bufferedReader().useLines { lines ->
+                    lines.forEach { raw ->
+                        val s = raw.trim().lowercase(Locale.ROOT)
+                        if (s.isEmpty() || s.startsWith("!")) return@forEach
+                        if (s.startsWith("||") && s.contains("^")) {
+                            val host = s.substring(2).substringBefore("^").substringBefore("/")
+                            if (host.contains(".") && !host.contains(" ")) {
+                                domains.add(host)
+                            }
+                        } else if (s.startsWith("/") && s.length >= 4) {
+                            paths.add(s)
+                        }
+                    }
+                }
+                if (domains.isNotEmpty() || paths.isNotEmpty()) {
+                    extraAssetDomains = domains
+                    extraAssetPaths = paths.toTypedArray()
+                    val wl = snapshot.whitelist
+                    if (builtinEnabled) {
+                        snapshot = FilterSnapshot(
+                            blockedDomains = mergeDomains(),
+                            whitelist = wl
+                        )
+                    }
+                }
+            }
+        }.apply {
+            name = "atlas-adblock-assets"
+            isDaemon = true
+            start()
         }
     }
 
@@ -218,10 +275,19 @@ object AdBlocker {
                     return true
                 }
             }
+            for (kw in extraAssetPaths) {
+                if (lowerUrl.contains(kw)) {
+                    recordBlocked(tabId)
+                    return true
+                }
+            }
         }
         return false
     }
 
+    /**
+     * Blocks top-level redirects / popunders / forced ad navigations before the WebView loads them.
+     */
     fun shouldBlockNavigation(
         ctx: Context,
         targetUrl: String?,
@@ -245,6 +311,7 @@ object AdBlocker {
         if (normFrom != null && matchesDomainSet(normFrom, snap.whitelist)) return false
 
         val targetHost = normalizeHost(uri.host) ?: return false
+        // If navigating directly inside the same root domain, allow
         if (normFrom != null && isSameRootDomain(normFrom, targetHost)) return false
 
         if (matchesDomainSet(targetHost, snap.blockedDomains)) {
