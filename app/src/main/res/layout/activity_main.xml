@@ -337,7 +337,7 @@
     <HorizontalScrollView
         android:id="@+id/tabStripScroll"
         android:layout_width="match_parent"
-        android:layout_height="32dp"
+        android:layout_height="42dp"
         android:layout_gravity="bottom"
         android:layout_marginStart="0dp"
         android:layout_marginEnd="0dp"

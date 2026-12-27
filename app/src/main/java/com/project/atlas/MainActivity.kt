@@ -2072,7 +2072,7 @@ class MainActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val insertBtn = TextView(this).apply {
-            text = "↖"
+            this.text = "↖"
             textSize = 18f
             gravity = android.view.Gravity.CENTER
             setTextColor(getColor(R.color.text_secondary))
@@ -2273,19 +2273,19 @@ class MainActivity : AppCompatActivity() {
         tabs.forEachIndexed { idx, t ->
             val isActive = idx == currentIndex
             val chip = TextView(this).apply {
-                text = (if (t.isPrivate) "● " else "") + t.title.ifBlank { "Aba" }.take(18)
-                textSize = 11.5f
+                text = (if (t.isPrivate) "● " else "") + t.title.ifBlank { "Aba" }.take(24)
+                textSize = 13f
                 includeFontPadding = false
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), 0, dp(10), 0)
-                setTextColor(Color.parseColor(if (isActive) "#E6FFFFFF" else "#99FFFFFF"))
+                setPadding(dp(14), 0, dp(14), 0)
+                setTextColor(Color.parseColor(if (isActive) "#FFFFFFFF" else "#CCFFFFFF"))
                 setBackgroundResource(if (isActive) R.drawable.bg_tab_chip_active else R.drawable.bg_tab_chip_inactive)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(24)
-                ).apply { marginEnd = dp(4) }
+                    dp(32)
+                ).apply { marginEnd = dp(6) }
                 setOnClickListener { switchToTab(idx) }
             }
             tabStripContainer.addView(chip)
