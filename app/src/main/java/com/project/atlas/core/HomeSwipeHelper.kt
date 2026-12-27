@@ -274,9 +274,24 @@ class HomeSwipeHelper(
             return handleEdgeMove(ev, dx, dy, dispatchCancel)
         }
 
-        // Movimento vertical em sites sempre pertence à WebView (pull-down só na Home)
+        // Rolar para baixo no topo da página abre a barra de pesquisa (Omnibox)
+        if (AppSettings.gestureNav(context) &&
+            !canWebScrollUp() &&
+            dy > webPullDownThresholdPx &&
+            abs(dy) > abs(dx) * vertLockRatio
+        ) {
+            consumed = true
+            sendCancel(ev, dispatchCancel)
+            indicator.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            onOpenOmnibox()
+            return true
+        }
+
+        // Movimento vertical quando a página já está rolada pertence à WebView
         if (abs(dy) > touchSlop * 1.3f && abs(dy) > abs(dx) * vertYieldRatio) {
-            resetTracking(hideIndicator = false)
+            if (dy < 0f || canWebScrollUp()) {
+                resetTracking(hideIndicator = false)
+            }
         }
         return false
     }

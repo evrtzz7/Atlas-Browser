@@ -725,8 +725,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        val barGesturesAllowed = AppSettings.gestureNav(this) &&
-            !isFullscreen &&
+        val barGesturesAllowed = !isFullscreen &&
             customView == null &&
             unifiedBar.visibility == View.VISIBLE &&
             omniboxOverlay.visibility != View.VISIBLE &&
@@ -737,6 +736,8 @@ class MainActivity : AppCompatActivity() {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     unifiedBar.getGlobalVisibleRect(barRect)
+                    barRect.top -= dp(10)
+                    barRect.bottom += dp(6)
                     if (barRect.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
                         barSwipeTracking = true
                         barSwipeConsumed = false
@@ -1040,12 +1041,12 @@ class MainActivity : AppCompatActivity() {
             statusBarScrim.layoutParams = scrimLp
             updateStatusBarAppearance(isHome)
 
-            val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
+            val wcLp = swipeRefresh.layoutParams as FrameLayout.LayoutParams
             wcLp.topMargin = if (isFullscreen || isHome) 0 else sys.top
             wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (sys.bottom + dp(barBaseDp))
             wcLp.leftMargin = sys.left
             wcLp.rightMargin = sys.right
-            webContainer.layoutParams = wcLp
+            swipeRefresh.layoutParams = wcLp
 
             val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
             if (isTop) {
@@ -1339,10 +1340,10 @@ class MainActivity : AppCompatActivity() {
         val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
         scrimLp.height = lastSysTop
         statusBarScrim.layoutParams = scrimLp
-        val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
+        val wcLp = swipeRefresh.layoutParams as FrameLayout.LayoutParams
         wcLp.topMargin = if (isFullscreen || isHome) 0 else lastSysTop
         wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (lastSysBottom + dp(if (isHome && isFloating) 62 else 58))
-        webContainer.layoutParams = wcLp
+        swipeRefresh.layoutParams = wcLp
         updateStatusBarAppearance(isHome)
         ViewCompat.requestApplyInsets(findViewById(R.id.rootContainer))
         if (isHome && !AppSettings.homeSearchVisible(this)) {
@@ -2160,10 +2161,13 @@ class MainActivity : AppCompatActivity() {
         webContainer.removeAllViews()
         if (tab.url == UrlUtils.HOME_URL) {
             homeView.visibility = View.VISIBLE
+            swipeRefresh.isRefreshing = false
+            swipeRefresh.isEnabled = false
             webContainer.visibility = View.GONE
             urlPill.background?.setTintList(null)
         } else {
             homeView.visibility = View.GONE
+            swipeRefresh.isEnabled = !AppSettings.gestureNav(this)
             webContainer.visibility = View.VISIBLE
             (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
             webContainer.addView(
@@ -3057,10 +3061,10 @@ class MainActivity : AppCompatActivity() {
             tabStripScroll.visibility = View.GONE
             btnDetectorPill.visibility = View.GONE
             btnExitFullscreen.visibility = View.VISIBLE
-            val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
+            val wcLp = swipeRefresh.layoutParams as FrameLayout.LayoutParams
             wcLp.topMargin = 0
             wcLp.bottomMargin = 0
-            webContainer.layoutParams = wcLp
+            swipeRefresh.layoutParams = wcLp
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             showSystemBarsAfterFullscreen()

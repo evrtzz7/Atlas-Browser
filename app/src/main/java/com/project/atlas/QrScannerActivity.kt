@@ -445,11 +445,29 @@ class QrScannerActivity : AppCompatActivity() {
             val height = image.height
             val plane = image.planes[0]
             val rowStride = plane.rowStride
+            val pixelStride = plane.pixelStride
             val buffer = plane.buffer
             val luma = ByteArray(width * height)
-            for (row in 0 until height) {
-                buffer.position(row * rowStride)
-                buffer.get(luma, row * width, width)
+            val cap = buffer.capacity()
+            if (pixelStride == 1 && rowStride == width && cap >= luma.size) {
+                buffer.position(0)
+                buffer.get(luma, 0, luma.size)
+            } else {
+                for (row in 0 until height) {
+                    val rowStart = row * rowStride
+                    if (rowStart >= cap) break
+                    buffer.position(rowStart)
+                    if (pixelStride == 1) {
+                        val toRead = width.coerceAtMost(buffer.remaining())
+                        buffer.get(luma, row * width, toRead)
+                    } else {
+                        for (col in 0 until width) {
+                            val pos = rowStart + col * pixelStride
+                            if (pos >= cap) break
+                            luma[row * width + col] = buffer.get(pos)
+                        }
+                    }
+                }
             }
             val source = com.google.zxing.PlanarYUVLuminanceSource(luma, width, height, 0, 0, width, height, false)
             val bitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
