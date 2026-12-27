@@ -16,6 +16,10 @@
   a.btn { display: inline-block; min-width: 132px; padding: 12px 18px; border-radius: 12px; text-decoration: none; font-size: 15px; font-weight: 600; box-sizing: border-box; }
   a.primary { background: #7c5cff; color: #ffffff; }
   a.secondary { background: #1d2129; color: #e8eaf0; }
+  @keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: translateY(0); } }
+  .wrap { animation: rise 320ms ease-out both; }
+  a.btn { transition: transform 120ms ease; }
+  a.btn:active { transform: scale(0.97); }
 </style>
 </head>
 <body>

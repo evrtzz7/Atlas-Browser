@@ -90,8 +90,9 @@ class MenuCustomizerActivity : AppCompatActivity() {
             ): Boolean {
                 val from = vh.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
-                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION) return false
-                Collections.swap(activeList, from, to)
+                if (from == RecyclerView.NO_POSITION || to == RecyclerView.NO_POSITION || from == to) return false
+                // mover, nao trocar: a lista e o adaptador ficam na mesma ordem
+                activeList.add(to, activeList.removeAt(from))
                 activeAdapter.notifyItemMoved(from, to)
                 rv.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                 return true

@@ -2076,6 +2076,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Troca de aba com deslize: a aba atual sai para o lado do gesto e a nova entra pelo lado oposto. */
+    private var switchToken = 0
+
     private fun switchToTabAnimated(index: Int, direction: Int) {
         val width = webContainer.width.toFloat()
         if (index !in tabs.indices || direction == 0 || width <= 0f) {
@@ -2083,17 +2085,27 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (animatingSwitch) {
+            // invalida a animacao anterior: o fim dela nao pode trocar de aba depois
+            switchToken++
+            homeView.animate().cancel()
+            webContainer.animate().cancel()
+            homeView.translationX = 0f
+            homeView.alpha = 1f
+            webContainer.translationX = 0f
+            webContainer.alpha = 1f
             animatingSwitch = false
             switchToTab(index)
             return
         }
         animatingSwitch = true
+        val token = ++switchToken
         val outgoing: View = if (homeView.visibility == View.VISIBLE) homeView else webContainer
         outgoing.animate()
             .translationX(direction * width * 0.35f)
             .alpha(0f)
             .setDuration(140L)
             .withEndAction {
+                if (token != switchToken) return@withEndAction
                 homeView.translationX = 0f
                 homeView.alpha = 1f
                 webContainer.translationX = 0f
@@ -2106,7 +2118,7 @@ class MainActivity : AppCompatActivity() {
                     .translationX(0f)
                     .alpha(1f)
                     .setDuration(160L)
-                    .withEndAction { animatingSwitch = false }
+                    .withEndAction { if (token == switchToken) animatingSwitch = false }
                     .start()
             }
             .start()
@@ -2199,6 +2211,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateTabCount() {
         tabCountText.text = tabs.size.toString()
         refreshTabStrip()
+        tabCountText.animate().cancel()
+        tabCountText.animate().scaleX(1.25f).scaleY(1.25f).setDuration(110L).withEndAction {
+            tabCountText.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+        }.start()
     }
 
     private fun refreshTabStrip() {
@@ -3377,7 +3393,7 @@ class MainActivity : AppCompatActivity() {
                 val hadMultiple = tabs.size > 1
                 closeTab(idx)
                 if (hadMultiple) {
-                    adapter.updateCurrent(currentIndex)
+                    adapter.onRemoved(idx, currentIndex)
                     if (list.layoutParams.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
                         list.layoutParams = list.layoutParams.apply {
                             height = ViewGroup.LayoutParams.WRAP_CONTENT
@@ -3397,6 +3413,14 @@ class MainActivity : AppCompatActivity() {
             }
         )
         list.adapter = adapter
+        ItemTouchHelper(object : ItemTouchHelper.SimpleCallback(0, ItemTouchHelper.LEFT or ItemTouchHelper.RIGHT) {
+            override fun onMove(rv: RecyclerView, vh: RecyclerView.ViewHolder, target: RecyclerView.ViewHolder): Boolean = false
+
+            override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                val pos = vh.bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) adapter.requestClose(pos)
+            }
+        }).attachToRecyclerView(list)
         content.findViewById<View>(R.id.btnNewTab).apply {
             setOnClickListener {
                 dialog.dismiss()
@@ -3537,8 +3561,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
-        val wasCurrent = index == currentIndex
-        if (wasCurrent && customView != null) exitVideoFullscreen()
+        val closingCurrent = index == currentIndex
+        if (closingCurrent && customView != null) exitVideoFullscreen()
         val removed = tabs.removeAt(index)
         if (!removed.isPrivate && removed.url.startsWith("http")) {
             Store.pushClosedTab(this, removed.title, removed.url, removed.isPrivate)
@@ -3549,18 +3573,21 @@ class MainActivity : AppCompatActivity() {
             removed.webView.destroy()
         }
         if (tabs.isEmpty()) {
+            currentIndex = -1
             createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
             return
         }
-        val nextIndex = if (wasCurrent) {
-            val openerIndex = removed.openerTabId?.let { id -> tabs.indexOfFirst { it.id == id } } ?: -1
-            if (openerIndex >= 0) openerIndex else index.coerceAtMost(tabs.lastIndex)
+        if (closingCurrent) {
+            // -1 impede que a aba que acabou de sair seja lida como atual (miniatura, cabecalho)
+            currentIndex = -1
+            val opener = removed.openerTabId?.let { id -> tabs.firstOrNull { it.id == id } }
+            val target = opener ?: tabs.getOrNull(index) ?: tabs.last()
+            switchToTab(tabs.indexOf(target).coerceAtLeast(0))
         } else if (index < currentIndex) {
-            currentIndex - 1
-        } else {
-            currentIndex.coerceAtMost(tabs.lastIndex)
+            // a aba visivel continua a mesma; so a posicao dela mudou
+            currentIndex -= 1
         }
-        switchToTab(nextIndex)
+        updateTabCount()
     }
 
     private fun showBookmarksDialog() {
@@ -3775,7 +3802,8 @@ class MainActivity : AppCompatActivity() {
                 val from = vh.bindingAdapterPosition
                 val to = target.bindingAdapterPosition
                 if (from in items.indices && to in items.indices && from != to) {
-                    java.util.Collections.swap(items, from, to)
+                    // mover: o item vai para a nova posicao e os outros deslizam; trocar embaralhava a grade
+                    items.add(to, items.removeAt(from))
                     mgrAdapter.notifyItemMoved(from, to)
                     return true
                 }
@@ -3783,12 +3811,26 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {}
+
+            override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, actionState: Int) {
+                super.onSelectedChanged(vh, actionState)
+                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && vh != null) {
+                    vh.itemView.animate().scaleX(1.08f).scaleY(1.08f).alpha(0.92f).setDuration(120L).start()
+                    vh.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+            }
+
+            override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                super.clearView(rv, vh)
+                vh.itemView.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(160L).start()
+                // grava a ordem ao soltar, para a tela inicial refletir na hora
+                Store.reorderShortcuts(this@MainActivity, items)
+                refreshSpeedDial()
+            }
         })
         touchHelper.attachToRecyclerView(grid)
 
         view.findViewById<View>(R.id.btnShortcutManagerDone)?.setOnClickListener {
-            Store.reorderShortcuts(this, items)
-            refreshSpeedDial()
             dialog.dismiss()
         }
         dialog.setOnDismissListener {
@@ -4329,6 +4371,14 @@ class MainActivity : AppCompatActivity() {
             notifyDataSetChanged()
         }
 
+        fun onRemoved(position: Int, newCurrent: Int) {
+            current = newCurrent
+            notifyItemRemoved(position)
+            notifyItemRangeChanged(0, tabs.size)
+        }
+
+        fun requestClose(position: Int) = onClose(position)
+
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): VH =
             VH(LayoutInflater.from(parent.context).inflate(R.layout.item_tab, parent, false))
 
@@ -4339,7 +4389,14 @@ class MainActivity : AppCompatActivity() {
             holder.icon.setImageResource(if (t.isPrivate) R.drawable.ic_incognito else R.drawable.ic_globe)
             val preview = t.thumbnail
             if (preview != null && !t.isPrivate) {
-                holder.thumb.setImageBitmap(preview)
+                if (holder.thumb.tag !== preview) {
+                    holder.thumb.tag = preview
+                    holder.thumb.setImageBitmap(preview)
+                    holder.thumb.alpha = 0f
+                    holder.thumb.animate().alpha(1f).setDuration(200L).start()
+                } else {
+                    holder.thumb.setImageBitmap(preview)
+                }
                 holder.thumb.visibility = View.VISIBLE
                 holder.icon.visibility = View.GONE
             } else {

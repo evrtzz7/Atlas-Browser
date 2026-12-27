@@ -85,7 +85,7 @@ object MenuLayoutStore {
         val arr = JSONArray()
         ids.filter { byId.containsKey(it) }.distinct().forEach { arr.put(it) }
         ctx.applicationContext.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .edit().putString(KEY_ACTIVE, arr.toString()).apply()
+            .edit().putString(KEY_ACTIVE, arr.toString()).commit()
     }
 
     fun reset(ctx: Context) {
