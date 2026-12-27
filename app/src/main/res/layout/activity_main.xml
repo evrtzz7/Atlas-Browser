@@ -333,31 +333,124 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Optional Tab Strip (Ativar barra de abas from Via 7.6.1) -->
-    <HorizontalScrollView
+    <!-- Via-style Tab Strip (title + X close button inside each chip + fixed '+' on right) -->
+    <LinearLayout
         android:id="@+id/tabStripScroll"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
+        android:layout_height="40dp"
         android:layout_gravity="bottom"
         android:layout_marginStart="0dp"
         android:layout_marginEnd="0dp"
         android:layout_marginBottom="58dp"
         android:background="@drawable/bg_tab_strip"
-        android:elevation="0dp"
-        android:fadingEdgeLength="16dp"
-        android:requiresFadingEdge="horizontal"
-        android:scrollbars="none"
+        android:elevation="2dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
         android:visibility="gone">
 
-        <LinearLayout
-            android:id="@+id/tabStripContainer"
-            android:layout_width="wrap_content"
+        <HorizontalScrollView
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="8dp"
-            android:paddingEnd="8dp" />
-    </HorizontalScrollView>
+            android:layout_weight="1"
+            android:fadingEdgeLength="16dp"
+            android:requiresFadingEdge="horizontal"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/tabStripContainer"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="8dp"
+                android:paddingEnd="4dp" />
+        </HorizontalScrollView>
+
+        <ImageButton
+            android:id="@+id/btnTabStripAdd"
+            android:layout_width="40dp"
+            android:layout_height="match_parent"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/new_tab"
+            android:padding="10dp"
+            android:src="@drawable/ic_add" />
+    </LinearLayout>
+
+    <!-- Bottom 5-icon Navigation Bar used ONLY in "Barra de duas linhas" (two_row) mode -->
+    <LinearLayout
+        android:id="@+id/twoRowNavBar"
+        android:layout_width="match_parent"
+        android:layout_height="52dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_web_bar_docked"
+        android:elevation="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/btnTwoRowBack"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Voltar"
+            android:padding="13dp"
+            android:src="@drawable/ic_arrow_back" />
+
+        <ImageButton
+            android:id="@+id/btnTwoRowForward"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Avançar"
+            android:padding="13dp"
+            android:src="@drawable/ic_arrow_forward" />
+
+        <ImageButton
+            android:id="@+id/btnTwoRowHome"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/home_page"
+            android:padding="13dp"
+            android:src="@drawable/ic_home" />
+
+        <FrameLayout
+            android:id="@+id/btnTwoRowTabs"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:clickable="true"
+            android:contentDescription="@string/tabs"
+            android:focusable="true">
+
+            <TextView
+                android:id="@+id/twoRowTabCountText"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_tab_box"
+                android:gravity="center"
+                android:includeFontPadding="false"
+                android:text="1"
+                android:textColor="@color/tab_box_stroke"
+                android:textSize="11sp" />
+        </FrameLayout>
+
+        <ImageButton
+            android:id="@+id/btnTwoRowMenu"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Menu"
+            android:padding="13dp"
+            android:src="@drawable/ic_menu_asym" />
+    </LinearLayout>
 
     <!-- Auto-show Resource Detector Pill (when media detected in active tab) -->
     <TextView

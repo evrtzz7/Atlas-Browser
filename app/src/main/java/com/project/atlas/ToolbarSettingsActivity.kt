@@ -1,6 +1,8 @@
 package com.project.atlas
 
 import android.os.Bundle
+import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.LinearLayout
@@ -19,18 +21,9 @@ import com.project.atlas.ui.WallpaperManager
 class ToolbarSettingsActivity : AppCompatActivity() {
 
     private lateinit var preview: ToolbarPreviewView
-    private lateinit var btnPosDefault: TextView
-    private lateinit var btnPosTop: TextView
-    private lateinit var btnPosBottom: TextView
-    private lateinit var btnPosTwoRow: TextView
-    private lateinit var btnStyleFloating: TextView
-    private lateinit var btnStyleDocked: TextView
-    private lateinit var btnUrlModeTitle: TextView
-    private lateinit var btnUrlModeUrl: TextView
-    private lateinit var btnUrlModeDomain: TextView
-    private lateinit var cardHideAlways: LinearLayout
-    private lateinit var cardHideScroll: LinearLayout
-    private lateinit var cardHideTap: LinearLayout
+    private lateinit var valToolbarPosition: TextView
+    private lateinit var valToolbarAutoHide: TextView
+    private lateinit var valUrlContentMode: TextView
     private lateinit var switchTabStrip: SwitchCompat
     private lateinit var switchColorMode: SwitchCompat
     private var syncingUi = false
@@ -66,45 +59,32 @@ class ToolbarSettingsActivity : AppCompatActivity() {
         }
 
         preview = findViewById(R.id.toolbarPreview)
-        btnPosDefault = findViewById(R.id.btnPosDefault)
-        btnPosTop = findViewById(R.id.btnPosTop)
-        btnPosBottom = findViewById(R.id.btnPosBottom)
-        btnPosTwoRow = findViewById(R.id.btnPosTwoRow)
-        btnStyleFloating = findViewById(R.id.btnStyleFloating)
-        btnStyleDocked = findViewById(R.id.btnStyleDocked)
-        btnUrlModeTitle = findViewById(R.id.btnUrlModeTitle)
-        btnUrlModeUrl = findViewById(R.id.btnUrlModeUrl)
-        btnUrlModeDomain = findViewById(R.id.btnUrlModeDomain)
-        cardHideAlways = findViewById(R.id.cardHideAlways)
-        cardHideScroll = findViewById(R.id.cardHideScroll)
-        cardHideTap = findViewById(R.id.cardHideTap)
+        valToolbarPosition = findViewById(R.id.valToolbarPosition)
+        valToolbarAutoHide = findViewById(R.id.valToolbarAutoHide)
+        valUrlContentMode = findViewById(R.id.valUrlContentMode)
         switchTabStrip = findViewById(R.id.switchTabStrip)
         switchColorMode = findViewById(R.id.switchColorMode)
 
         findViewById<ImageButton>(R.id.btnBackToolbar).setOnClickListener { finish() }
 
-        btnPosDefault.setOnClickListener {
-            AppSettings.setToolbarPosition(this, "default")
-            if (AppSettings.tabStripEnabled(this)) AppSettings.setTabStripEnabled(this, false)
-            syncUi()
+        findViewById<LinearLayout>(R.id.rowToolbarPosition).setOnClickListener {
+            showPositionDialog()
         }
-        btnPosTop.setOnClickListener { AppSettings.setToolbarPosition(this, "top"); syncUi() }
-        btnPosBottom.setOnClickListener { AppSettings.setToolbarPosition(this, "bottom"); syncUi() }
-        btnPosTwoRow.setOnClickListener {
-            AppSettings.setToolbarPosition(this, "two_row")
-            if (AppSettings.tabStripEnabled(this)) AppSettings.setTabStripEnabled(this, false)
-            syncUi()
+        findViewById<LinearLayout>(R.id.rowToolbarAutoHide).setOnClickListener {
+            showAutoHideDialog()
         }
-        btnStyleFloating.setOnClickListener { AppSettings.setToolbarStyle(this, "floating"); syncUi() }
-        btnStyleDocked.setOnClickListener { AppSettings.setToolbarStyle(this, "docked"); syncUi() }
-
-        btnUrlModeTitle.setOnClickListener { AppSettings.setUrlContentMode(this, "title"); syncUi() }
-        btnUrlModeUrl.setOnClickListener { AppSettings.setUrlContentMode(this, "url"); syncUi() }
-        btnUrlModeDomain.setOnClickListener { AppSettings.setUrlContentMode(this, "domain"); syncUi() }
-
-        cardHideAlways.setOnClickListener { AppSettings.setToolbarAutoHide(this, "always"); syncUi() }
-        cardHideScroll.setOnClickListener { AppSettings.setToolbarAutoHide(this, "scroll"); syncUi() }
-        cardHideTap.setOnClickListener { AppSettings.setToolbarAutoHide(this, "tap"); syncUi() }
+        findViewById<LinearLayout>(R.id.rowTabStrip).setOnClickListener {
+            switchTabStrip.isChecked = !switchTabStrip.isChecked
+        }
+        findViewById<LinearLayout>(R.id.rowUrlContentMode).setOnClickListener {
+            showUrlContentDialog()
+        }
+        findViewById<LinearLayout>(R.id.rowColorMode).setOnClickListener {
+            switchColorMode.isChecked = !switchColorMode.isChecked
+        }
+        findViewById<LinearLayout>(R.id.rowWallpaper).setOnClickListener {
+            showWallpaperDialog()
+        }
 
         switchTabStrip.setOnCheckedChangeListener { _, checked ->
             if (syncingUi) return@setOnCheckedChangeListener
@@ -117,21 +97,123 @@ class ToolbarSettingsActivity : AppCompatActivity() {
             AppSettings.setTabStripEnabled(this, checked)
             syncUi()
         }
+
         switchColorMode.setOnCheckedChangeListener { _, checked ->
             if (syncingUi) return@setOnCheckedChangeListener
             AppSettings.setColorMode(this, checked)
             syncUi()
         }
 
-        findViewById<TextView>(R.id.btnPickWallpaper).setOnClickListener {
-            pickWallpaper.launch("image/*")
-        }
-        findViewById<TextView>(R.id.btnClearWallpaper).setOnClickListener {
-            WallpaperManager.clear(this)
-            Toast.makeText(this, "Papel de parede removido", Toast.LENGTH_SHORT).show()
-        }
-
         syncUi()
+    }
+
+    private fun showPositionDialog() {
+        val values = arrayOf("default", "top", "bottom", "two_row")
+        val labels = arrayOf(
+            getString(R.string.pos_default),
+            getString(R.string.pos_top),
+            getString(R.string.pos_bottom),
+            getString(R.string.pos_two_row)
+        )
+        val currentIdx = values.indexOf(AppSettings.toolbarPosition(this)).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.toolbar_position)
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                val chosen = values[which]
+                AppSettings.setToolbarPosition(this, chosen)
+                if ((chosen == "default" || chosen == "two_row") && AppSettings.tabStripEnabled(this)) {
+                    AppSettings.setTabStripEnabled(this, false)
+                }
+                syncUi()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAutoHideDialog() {
+        val current = AppSettings.toolbarAutoHide(this)
+        val options = listOf(
+            Triple("always", getString(R.string.always_show), R.drawable.bg_card_selected),
+            Triple("scroll", getString(R.string.scroll_hide), R.drawable.bg_card_tonal),
+            Triple("tap", getString(R.string.tap_hide), R.drawable.bg_card_tonal)
+        )
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(pad, pad, pad, pad)
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.toolbar_autohide)
+            .setView(row)
+            .setNegativeButton(R.string.cancel, null)
+            .create()
+
+        options.forEach { (value, label, _) ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(dp(6), dp(12), dp(6), dp(12))
+                setBackgroundResource(if (current == value) R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+                layoutParams = LinearLayout.LayoutParams(0, dp(104), 1f).apply {
+                    marginStart = dp(4)
+                    marginEnd = dp(4)
+                }
+                setOnClickListener {
+                    AppSettings.setToolbarAutoHide(this@ToolbarSettingsActivity, value)
+                    syncUi()
+                    dialog.dismiss()
+                }
+            }
+            card.addView(View(this).apply {
+                setBackgroundResource(R.drawable.bg_tab_box)
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(42))
+            })
+            card.addView(TextView(this).apply {
+                text = label
+                textSize = 10.5f
+                gravity = Gravity.CENTER
+                setTextColor(getColor(R.color.text_primary))
+                setPadding(0, dp(6), 0, 0)
+                maxLines = 2
+            })
+            row.addView(card)
+        }
+        dialog.show()
+    }
+
+    private fun showUrlContentDialog() {
+        val values = arrayOf("title", "url", "domain")
+        val labels = arrayOf(
+            getString(R.string.url_mode_title),
+            getString(R.string.url_mode_url),
+            getString(R.string.url_mode_domain)
+        )
+        val currentIdx = values.indexOf(AppSettings.urlContentMode(this)).coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.url_bar_content)
+            .setSingleChoiceItems(labels, currentIdx) { dialog, which ->
+                AppSettings.setUrlContentMode(this, values[which])
+                syncUi()
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showWallpaperDialog() {
+        val items = arrayOf("Escolher imagem", "Remover papel de parede")
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Papel de parede da página inicial")
+            .setItems(items) { _, which ->
+                if (which == 0) {
+                    pickWallpaper.launch("image/*")
+                } else {
+                    WallpaperManager.clear(this)
+                    Toast.makeText(this, "Papel de parede removido", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .show()
     }
 
     private fun promptPositionForTabStrip() {
@@ -159,21 +241,22 @@ class ToolbarSettingsActivity : AppCompatActivity() {
             val strip = AppSettings.tabStripEnabled(this)
             val color = AppSettings.colorMode(this)
 
-            btnPosDefault.setBackgroundResource(if (pos == "default") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            btnPosTop.setBackgroundResource(if (pos == "top") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            btnPosBottom.setBackgroundResource(if (pos == "bottom") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            btnPosTwoRow.setBackgroundResource(if (pos == "two_row") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-
-            btnStyleFloating.setBackgroundResource(if (style == "floating") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            btnStyleDocked.setBackgroundResource(if (style == "docked") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-
-            btnUrlModeTitle.setBackgroundResource(if (urlMode == "title") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            btnUrlModeUrl.setBackgroundResource(if (urlMode == "url") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            btnUrlModeDomain.setBackgroundResource(if (urlMode == "domain") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-
-            cardHideAlways.setBackgroundResource(if (hide == "always") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            cardHideScroll.setBackgroundResource(if (hide == "scroll") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
-            cardHideTap.setBackgroundResource(if (hide == "tap") R.drawable.bg_card_selected else R.drawable.bg_card_tonal)
+            valToolbarPosition.text = when (pos) {
+                "default" -> getString(R.string.pos_default)
+                "top" -> getString(R.string.pos_top)
+                "two_row" -> getString(R.string.pos_two_row)
+                else -> getString(R.string.pos_bottom)
+            }
+            valToolbarAutoHide.text = when (hide) {
+                "scroll" -> getString(R.string.scroll_hide)
+                "tap" -> getString(R.string.tap_hide)
+                else -> getString(R.string.always_show)
+            }
+            valUrlContentMode.text = when (urlMode) {
+                "title" -> getString(R.string.url_mode_title)
+                "url" -> getString(R.string.url_mode_url)
+                else -> getString(R.string.url_mode_domain)
+            }
 
             if (switchTabStrip.isChecked != strip) switchTabStrip.isChecked = strip
             if (switchColorMode.isChecked != color) switchColorMode.isChecked = color
@@ -188,4 +271,6 @@ class ToolbarSettingsActivity : AppCompatActivity() {
             syncingUi = false
         }
     }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 }

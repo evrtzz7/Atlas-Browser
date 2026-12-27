@@ -394,8 +394,10 @@ class MainActivity : AppCompatActivity() {
     private var lastSysBottom: Int = 0
     private var animatingSwitch = false
 
-    private lateinit var tabStripScroll: HorizontalScrollView
+    private lateinit var tabStripScroll: LinearLayout
     private lateinit var tabStripContainer: LinearLayout
+    private lateinit var twoRowNavBar: LinearLayout
+    private lateinit var twoRowTabCountText: TextView
 
     private lateinit var appearanceEditorDock: LinearLayout
     private lateinit var appearanceTabsRow: LinearLayout
@@ -988,6 +990,26 @@ class MainActivity : AppCompatActivity() {
 
         tabStripScroll = findViewById(R.id.tabStripScroll)
         tabStripContainer = findViewById(R.id.tabStripContainer)
+        findViewById<ImageButton>(R.id.btnTabStripAdd).setOnClickListener {
+            createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
+        }
+        twoRowNavBar = findViewById(R.id.twoRowNavBar)
+        twoRowTabCountText = findViewById(R.id.twoRowTabCountText)
+        findViewById<ImageButton>(R.id.btnTwoRowBack).setOnClickListener {
+            currentTab()?.webView?.let { if (it.canGoBack()) it.goBack() }
+        }
+        findViewById<ImageButton>(R.id.btnTwoRowForward).setOnClickListener {
+            currentTab()?.webView?.let { if (it.canGoForward()) it.goForward() }
+        }
+        findViewById<ImageButton>(R.id.btnTwoRowHome).setOnClickListener {
+            loadInCurrentTab(UrlUtils.HOME_URL)
+        }
+        findViewById<FrameLayout>(R.id.btnTwoRowTabs).setOnClickListener {
+            showTabsSheet()
+        }
+        findViewById<ImageButton>(R.id.btnTwoRowMenu).setOnClickListener {
+            showPaginatedMenuSheet()
+        }
 
         appearanceEditorDock = findViewById(R.id.appearanceEditorDock)
         appearanceTabsRow = findViewById(R.id.appearanceTabsRow)
@@ -1268,8 +1290,9 @@ class MainActivity : AppCompatActivity() {
         val pos = AppSettings.toolbarPosition(this)
         val style = AppSettings.toolbarStyle(this)
         val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
-        val isTop = pos == "top"
-        val isFloating = if (isHome) style == "floating" else false
+        val isTwoRow = pos == "two_row"
+        val isTop = pos == "top" || isTwoRow
+        val isFloating = if (isHome && !isTwoRow) style == "floating" else false
         lastToolbarIsHome = isHome
         lastToolbarPos = pos
 
@@ -1277,74 +1300,134 @@ class MainActivity : AppCompatActivity() {
         val pillLp = urlPill.layoutParams as LinearLayout.LayoutParams
         lp.gravity = if (isTop) Gravity.TOP else Gravity.BOTTOM
 
-        if (isHome && isFloating) {
-            // Home (about:home): container transparente + pílula flutuante translúcida + 3 ícones soltos
-            lp.height = dp(62)
-            lp.marginStart = dp(12)
-            lp.marginEnd = dp(10)
-            lp.topMargin = if (isTop) lastSysTop + dp(8) else 0
-            lp.bottomMargin = if (isTop) 0 else lastSysBottom + dp(8)
-            unifiedBar.setPadding(0, 0, 0, 0)
-            unifiedBar.background = null
-            unifiedBar.elevation = 0f
+        // Toggle 3 right icons inside unifiedBar (hidden in two_row because they live in twoRowNavBar)
+        val sideIconsVis = if (isTwoRow) View.GONE else View.VISIBLE
+        btnHomeBar.visibility = sideIconsVis
+        btnTabs.visibility = sideIconsVis
+        btnMenu.visibility = sideIconsVis
 
-            pillLp.height = dp(48)
-            pillLp.marginEnd = dp(14)
-            val baseBg = getColor(R.color.bar_surface_translucent)
-            val alpha = ((AppSettings.searchOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
-            val borderAlpha = ((AppSettings.searchBorderOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
-            val strokeW = dp(AppSettings.searchBorderWidthDp(this))
-            val pillDrawable = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(AppSettings.searchRadiusDp(this@MainActivity)).toFloat()
-                setColor(Color.argb(alpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg)))
-                if (strokeW > 0 && borderAlpha > 0) {
-                    val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-                    setStroke(strokeW, Color.argb(borderAlpha, if (isDark) 255 else 0, if (isDark) 255 else 0, if (isDark) 255 else 0))
-                }
-            }
-            urlPill.background = pillDrawable
-            urlPill.background?.setTintList(null)
-        } else {
-            // Web / modo ancorado: barra rente à pílula de gestos (58dp + navigationBar inset)
-            lp.height = dp(58) + (if (isTop) 0 else lastSysBottom)
+        if (isTwoRow) {
+            // Barra de duas linhas: barra de URL no topo + barra de 5 ícones fixa embaixo
+            lp.height = dp(56)
             lp.marginStart = 0
             lp.marginEnd = 0
-            lp.topMargin = if (isTop) lastSysTop else 0
+            lp.topMargin = lastSysTop
             lp.bottomMargin = 0
-            unifiedBar.setPadding(dp(10), 0, dp(6), if (isTop) 0 else lastSysBottom)
+            unifiedBar.setPadding(dp(10), 0, dp(10), 0)
             unifiedBar.setBackgroundResource(R.drawable.bg_web_bar_docked)
             unifiedBar.elevation = dp(4).toFloat()
 
-            pillLp.height = dp(44)
-            pillLp.marginEnd = dp(8)
+            pillLp.height = dp(42)
+            pillLp.marginEnd = 0
             urlPill.setBackgroundResource(R.drawable.bg_url_pill)
             urlPill.background?.setTintList(null)
+
+            val navLp = twoRowNavBar.layoutParams as FrameLayout.LayoutParams
+            navLp.height = dp(52) + lastSysBottom
+            navLp.bottomMargin = 0
+            twoRowNavBar.setPadding(0, 0, 0, lastSysBottom)
+            twoRowNavBar.layoutParams = navLp
+            twoRowNavBar.visibility = if (!isFullscreen && customView == null) View.VISIBLE else View.GONE
+            if (::twoRowTabCountText.isInitialized) twoRowTabCountText.text = tabs.size.toString()
+        } else {
+            twoRowNavBar.visibility = View.GONE
+            if (isHome && isFloating) {
+                lp.height = dp(62)
+                lp.marginStart = dp(12)
+                lp.marginEnd = dp(10)
+                lp.topMargin = if (isTop) lastSysTop + dp(8) else 0
+                lp.bottomMargin = if (isTop) 0 else lastSysBottom + dp(8)
+                unifiedBar.setPadding(0, 0, 0, 0)
+                unifiedBar.background = null
+                unifiedBar.elevation = 0f
+
+                pillLp.height = dp(48)
+                pillLp.marginEnd = dp(14)
+                val baseBg = getColor(R.color.bar_surface_translucent)
+                val alpha = ((AppSettings.searchOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
+                val borderAlpha = ((AppSettings.searchBorderOpacityPct(this) / 100f) * 255f).toInt().coerceIn(0, 255)
+                val strokeW = dp(AppSettings.searchBorderWidthDp(this))
+                val pillDrawable = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(AppSettings.searchRadiusDp(this@MainActivity)).toFloat()
+                    setColor(Color.argb(alpha, Color.red(baseBg), Color.green(baseBg), Color.blue(baseBg)))
+                    if (strokeW > 0 && borderAlpha > 0) {
+                        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+                        setStroke(strokeW, Color.argb(borderAlpha, if (isDark) 255 else 0, if (isDark) 255 else 0, if (isDark) 255 else 0))
+                    }
+                }
+                urlPill.background = pillDrawable
+                urlPill.background?.setTintList(null)
+            } else {
+                lp.height = dp(58) + (if (isTop) 0 else lastSysBottom)
+                lp.marginStart = 0
+                lp.marginEnd = 0
+                lp.topMargin = if (isTop) lastSysTop else 0
+                lp.bottomMargin = 0
+                unifiedBar.setPadding(dp(10), 0, dp(6), if (isTop) 0 else lastSysBottom)
+                unifiedBar.setBackgroundResource(R.drawable.bg_web_bar_docked)
+                unifiedBar.elevation = dp(4).toFloat()
+
+                pillLp.height = dp(44)
+                pillLp.marginEnd = dp(8)
+                urlPill.setBackgroundResource(R.drawable.bg_url_pill)
+                urlPill.background?.setTintList(null)
+            }
         }
 
         urlPill.layoutParams = pillLp
         unifiedBar.layoutParams = lp
 
+        val showStrip = AppSettings.tabStripEnabled(this) && !isTwoRow && pos != "default" && !isFullscreen && customView == null
+        tabStripScroll.visibility = if (showStrip) View.VISIBLE else View.GONE
+        val tsLp = tabStripScroll.layoutParams as FrameLayout.LayoutParams
+        val topBarH = when {
+            isTwoRow -> dp(56)
+            isHome && isFloating -> dp(70)
+            else -> dp(58)
+        }
+        val stripH = if (showStrip) dp(40) else 0
+        if (isTop) {
+            tsLp.gravity = Gravity.TOP
+            tsLp.topMargin = lastSysTop + topBarH
+            tsLp.bottomMargin = 0
+        } else {
+            tsLp.gravity = Gravity.BOTTOM
+            tsLp.topMargin = 0
+            tsLp.bottomMargin = lastSysBottom + dp(if (isHome && isFloating) 62 else 58)
+        }
+        tabStripScroll.layoutParams = tsLp
+
         val pbLp = progressBar.layoutParams as FrameLayout.LayoutParams
         if (isTop) {
             pbLp.gravity = Gravity.TOP
-            pbLp.topMargin = lastSysTop + (if (isHome && isFloating) dp(70) else dp(58))
+            pbLp.topMargin = lastSysTop + topBarH + stripH
             pbLp.bottomMargin = 0
         } else {
             pbLp.gravity = Gravity.BOTTOM
             pbLp.topMargin = 0
-            pbLp.bottomMargin = lastSysBottom + (if (isHome && isFloating) dp(70) else dp(58))
+            pbLp.bottomMargin = lastSysBottom + dp(if (isHome && isFloating) 70 else 58) + stripH
         }
         progressBar.layoutParams = pbLp
 
-        tabStripScroll.visibility = if (AppSettings.tabStripEnabled(this) && !isFullscreen && customView == null) View.VISIBLE else View.GONE
         refreshTabStrip()
         val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
         scrimLp.height = lastSysTop
         statusBarScrim.layoutParams = scrimLp
+
+        // Fix: reserve REAL top & bottom margins on webContainer so "Parte superior" and "Barra de duas linhas" never cover the webpage!
         val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
-        wcLp.topMargin = if (isFullscreen || isHome) 0 else lastSysTop
-        wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (lastSysBottom + dp(if (isHome && isFloating) 62 else 58))
+        wcLp.topMargin = when {
+            isFullscreen || isHome -> 0
+            isTop -> lastSysTop + topBarH + stripH
+            else -> lastSysTop
+        }
+        wcLp.bottomMargin = when {
+            isFullscreen -> 0
+            isTwoRow -> lastSysBottom + dp(52)
+            isTop -> 0
+            else -> lastSysBottom + dp(if (isHome && isFloating) 62 else 58) + stripH
+        }
         webContainer.layoutParams = wcLp
         updateStatusBarAppearance(isHome)
         ViewCompat.requestApplyInsets(findViewById(R.id.rootContainer))
@@ -2253,6 +2336,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateTabCount() {
         tabCountText.text = tabs.size.toString()
+        if (::twoRowTabCountText.isInitialized) twoRowTabCountText.text = tabs.size.toString()
         refreshTabStrip()
         val anyPrivate = tabs.any { it.isPrivate }
         if (privateSessionActive && !anyPrivate) deletePrivateProfile()
@@ -2264,7 +2348,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshTabStrip() {
-        if (!AppSettings.tabStripEnabled(this)) {
+        val pos = AppSettings.toolbarPosition(this)
+        if (!AppSettings.tabStripEnabled(this) || pos == "default" || pos == "two_row") {
             tabStripScroll.visibility = View.GONE
             return
         }
@@ -2272,22 +2357,39 @@ class MainActivity : AppCompatActivity() {
         tabStripContainer.removeAllViews()
         tabs.forEachIndexed { idx, t ->
             val isActive = idx == currentIndex
-            val chip = TextView(this).apply {
-                text = (if (t.isPrivate) "● " else "") + t.title.ifBlank { "Aba" }.take(24)
-                textSize = 13f
-                includeFontPadding = false
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), 0, dp(14), 0)
-                setTextColor(Color.parseColor(if (isActive) "#FFFFFFFF" else "#CCFFFFFF"))
+                setPadding(dp(12), 0, dp(6), 0)
                 setBackgroundResource(if (isActive) R.drawable.bg_tab_chip_active else R.drawable.bg_tab_chip_inactive)
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    dp(32)
+                    dp(30)
                 ).apply { marginEnd = dp(6) }
                 setOnClickListener { switchToTab(idx) }
             }
+            val titleTv = TextView(this).apply {
+                this.text = (if (t.isPrivate) "● " else "") + t.title.ifBlank { "Aba" }.take(20)
+                textSize = 12.5f
+                includeFontPadding = false
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(Color.parseColor(if (isActive) "#FFFFFFFF" else "#CCFFFFFF"))
+            }
+            val closeBtn = TextView(this).apply {
+                this.text = "×"
+                textSize = 15f
+                includeFontPadding = false
+                gravity = Gravity.CENTER
+                setPadding(dp(8), 0, dp(4), 0)
+                setTextColor(Color.parseColor(if (isActive) "#CCFFFFFF" else "#88FFFFFF"))
+                contentDescription = "Fechar aba"
+                setOnClickListener {
+                    closeTab(idx)
+                }
+            }
+            chip.addView(titleTv)
+            chip.addView(closeBtn)
             tabStripContainer.addView(chip)
         }
     }
@@ -2693,6 +2795,7 @@ class MainActivity : AppCompatActivity() {
         hideSystemBarsForFullscreen()
 
         unifiedBar.visibility = View.GONE
+        twoRowNavBar.visibility = View.GONE
         statusBarScrim.visibility = View.GONE
         tabStripScroll.visibility = View.GONE
         btnDetectorPill.visibility = View.GONE
