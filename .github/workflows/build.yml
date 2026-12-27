@@ -45,8 +45,8 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
             echo "Release keystore decoded to app/atlas-release.jks."
           else
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Signing secrets (ATLAS_KEYSTORE_BASE64, ATLAS_STORE_PASSWORD, ATLAS_KEY_ALIAS, ATLAS_KEY_PASSWORD) are not fully configured. Falling back to signingConfigs.debug; generated APKs may not overwrite installs signed with a different key."
+            echo "::error::Signing secrets (ATLAS_KEYSTORE_BASE64, ATLAS_STORE_PASSWORD, ATLAS_KEY_ALIAS, ATLAS_KEY_PASSWORD) ausentes. Configure os 4 secrets no repositorio antes de gerar o APK."
+            exit 1
           fi
 
       - name: Compute versionCode
@@ -54,7 +54,7 @@ jobs:
         run: |
           VERSION_CODE=$((GITHUB_RUN_NUMBER + 23))
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "Using versionCode=$VERSION_CODE (versionName=0.3.6)"
+          echo "Using versionCode=$VERSION_CODE (versionName=0.0.4)"
 
       - name: Build Release APK
         env:

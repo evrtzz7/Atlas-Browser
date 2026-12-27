@@ -21,6 +21,16 @@
         android:src="@drawable/ic_globe"
         app:tint="#B3FFFFFF" />
 
+    <ImageView
+        android:id="@+id/tabItemThumb"
+        android:layout_width="40dp"
+        android:layout_height="28dp"
+        android:layout_marginStart="10dp"
+        android:background="#1A1D24"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/tabItemTitle"
         android:layout_width="0dp"

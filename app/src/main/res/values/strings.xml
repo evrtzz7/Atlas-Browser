@@ -101,4 +101,10 @@
     <string name="copy_link">Copiar link</string>
     <string name="link_copied">Link copiado com sucesso</string>
     <string name="save">Salvar</string>
+    <string name="error_page_title">Não foi possível abrir esta página</string>
+    <string name="error_page_body">Verifique a conexão ou o endereço e tente de novo.</string>
+    <string name="error_page_retry">Tentar de novo</string>
+    <string name="error_page_back">Voltar</string>
+    <string name="error_ssl_title">Conexão não segura</string>
+    <string name="error_ssl_body">O certificado deste site não pôde ser verificado. Seus dados podem estar em risco.</string>
 </resources>

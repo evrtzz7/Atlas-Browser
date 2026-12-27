@@ -11,6 +11,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.util.Rational
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
@@ -55,6 +56,7 @@ import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -93,6 +95,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.project.atlas.adblock.AdBlocker
+import com.project.atlas.core.ErrorPage
 import com.project.atlas.core.ActionRegistry
 import com.project.atlas.core.AtlasDownloader
 import com.project.atlas.core.BrowserTab
@@ -1607,6 +1610,10 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val u = request?.url?.toString() ?: return false
+                if (u.startsWith(ErrorPage.ACTION_SCHEME)) {
+                    handleErrorPageAction(view, tab, u)
+                    return true
+                }
                 val isMain = request.isForMainFrame
                 val hasGesture = request.hasGesture()
                 val isRedir = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) request.isRedirect else false
@@ -1702,14 +1709,35 @@ class MainActivity : AppCompatActivity() {
             override fun onReceivedSslError(view: WebView?, handler: SslErrorHandler?, error: SslError?) {
                 if (AppSettings.ignoreSslWarnings(this@MainActivity)) {
                     handler?.proceed()
-                } else {
-                    handler?.cancel()
+                    return
                 }
+                handler?.cancel()
+                val blocked = tab.url
+                tab.sslBlockedUrl = blocked
+                tab.lastFailedUrl = blocked
+                view?.let { showErrorPage(it, getString(R.string.error_ssl_title), getString(R.string.error_ssl_body), blocked) }
+            }
+
+            override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
+                val v = view ?: return
+                val req = request ?: return
+                if (!req.isForMainFrame) return
+                val failed = req.url?.toString().orEmpty()
+                if (failed.isEmpty() || failed.startsWith(ErrorPage.ACTION_SCHEME)) return
+                if (failed == tab.sslBlockedUrl) {
+                    tab.sslBlockedUrl = ""
+                    return
+                }
+                val desc = error?.description?.toString().orEmpty()
+                if (desc.contains("ERR_ABORTED")) return
+                tab.lastFailedUrl = failed
+                val detail = desc.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+                showErrorPage(v, getString(R.string.error_page_title), getString(R.string.error_page_body) + detail, failed)
             }
 
             override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
                 Toast.makeText(this@MainActivity, "Aba reiniciada após falta de memória", Toast.LENGTH_SHORT).show()
-                if (tab == currentTab()) loadInCurrentTab(UrlUtils.HOME_URL)
+                if (tab == currentTab()) loadInCurrentTab(tab.url.takeIf { it.startsWith("http") } ?: UrlUtils.HOME_URL)
                 return true
             }
         }
@@ -2085,6 +2113,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun switchToTab(index: Int) {
+        currentTab()?.let { captureThumbnail(it) }
         if (index !in tabs.indices) return
         if (customView != null) exitVideoFullscreen()
         currentIndex = index
@@ -3461,6 +3490,51 @@ class MainActivity : AppCompatActivity() {
         popup.show()
     }
 
+    private fun showErrorPage(view: WebView, title: String, body: String, failedUrl: String) {
+        val base = failedUrl.takeIf { it.startsWith("http") }
+        val html = ErrorPage.render(
+            this,
+            title = title,
+            body = body,
+            failedUrl = failedUrl,
+            retryLabel = getString(R.string.error_page_retry),
+            backLabel = getString(R.string.error_page_back),
+        )
+        view.loadDataWithBaseURL(base, html, "text/html", "UTF-8", base)
+    }
+
+    private fun handleErrorPageAction(view: WebView?, tab: BrowserTab, action: String) {
+        when (action) {
+            ErrorPage.ACTION_RETRY -> {
+                val target = tab.lastFailedUrl.takeIf { it.startsWith("http") } ?: UrlUtils.HOME_URL
+                view?.loadUrl(target)
+            }
+            ErrorPage.ACTION_BACK -> {
+                if (view?.canGoBack() == true) view.goBack() else view?.loadUrl(UrlUtils.HOME_URL)
+            }
+        }
+    }
+
+    private fun captureThumbnail(tab: BrowserTab) {
+        if (tab.isPrivate) {
+            tab.thumbnail = null
+            return
+        }
+        val wv = tab.webView
+        if (wv.width <= 0 || wv.height <= 0) return
+        val scale = 0.25f
+        val w = (wv.width * scale).toInt().coerceAtLeast(1)
+        val h = (wv.height * scale).toInt().coerceAtLeast(1)
+        runCatching {
+            val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.drawColor(Color.parseColor("#111318"))
+            canvas.scale(scale, scale)
+            wv.draw(canvas)
+            tab.thumbnail = bmp
+        }
+    }
+
     private fun closeTab(index: Int) {
         if (index !in tabs.indices) return
         val wasCurrent = index == currentIndex
@@ -4247,6 +4321,7 @@ class MainActivity : AppCompatActivity() {
             val icon: ImageView = v.findViewById(R.id.tabItemIcon)
             val title: TextView = v.findViewById(R.id.tabItemTitle)
             val close: ImageButton = v.findViewById(R.id.btnCloseTab)
+            val thumb: ImageView = v.findViewById(R.id.tabItemThumb)
         }
 
         fun updateCurrent(newCurrent: Int) {
@@ -4262,6 +4337,16 @@ class MainActivity : AppCompatActivity() {
             val ctx = holder.itemView.context
             val isActive = position == current
             holder.icon.setImageResource(if (t.isPrivate) R.drawable.ic_incognito else R.drawable.ic_globe)
+            val preview = t.thumbnail
+            if (preview != null && !t.isPrivate) {
+                holder.thumb.setImageBitmap(preview)
+                holder.thumb.visibility = View.VISIBLE
+                holder.icon.visibility = View.GONE
+            } else {
+                holder.thumb.setImageDrawable(null)
+                holder.thumb.visibility = View.GONE
+                holder.icon.visibility = View.VISIBLE
+            }
             val displayTitle = when {
                 t.url == UrlUtils.HOME_URL -> ctx.getString(R.string.home_page)
                 t.title.isNotBlank() -> t.title

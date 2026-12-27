@@ -1,6 +1,7 @@
 package com.project.atlas.core
 
 import android.webkit.WebView
+import android.graphics.Bitmap
 import com.project.atlas.data.ResolvedSiteSettings
 import java.util.UUID
 
@@ -23,4 +24,9 @@ class BrowserTab(
     @Volatile
     var resolvedSiteSettings: ResolvedSiteSettings? = null
     var desktopOverride: Boolean? = null
+    @Volatile
+    var lastFailedUrl: String = ""
+    @Volatile
+    var sslBlockedUrl: String = ""
+    var thumbnail: Bitmap? = null
 }
