@@ -1302,7 +1302,7 @@ class MainActivity : AppCompatActivity() {
 
         // Toggle 3 right icons inside unifiedBar (hidden in two_row because they live in twoRowNavBar)
         val sideIconsVis = if (isTwoRow) View.GONE else View.VISIBLE
-        btnHomeBar.visibility = sideIconsVis
+        findViewById<View>(R.id.btnHomeBar)?.visibility = sideIconsVis
         btnTabs.visibility = sideIconsVis
         btnMenu.visibility = sideIconsVis
 
