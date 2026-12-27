@@ -128,6 +128,8 @@ import com.project.atlas.data.ResolvedSiteSettings
 import com.project.atlas.data.ShortcutItem
 import com.project.atlas.data.SiteSettingsStore
 import com.project.atlas.data.Store
+import com.project.atlas.data.SessionStore
+import com.project.atlas.core.KeepAliveService
 import com.project.atlas.ui.MonogramDrawable
 import com.project.atlas.ui.WallpaperManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -304,6 +306,9 @@ class MainActivity : AppCompatActivity() {
     private var videoSideBarFill: View? = null
     private var videoPlaybackSpeed: Float = 1.0f
     private var videoScaleMode: String = "contain"
+    private var videoTopBackButton: ImageButton? = null
+    private var videoSpeedPicker: LinearLayout? = null
+    private var videoFitPicker: LinearLayout? = null
     private var videoLockButton: ImageButton? = null
     private var videoScreenLocked: Boolean = false
     private val videoOverlayHandler = Handler(Looper.getMainLooper())
@@ -311,6 +316,9 @@ class MainActivity : AppCompatActivity() {
         if (!videoScreenLocked) {
             videoControlsBar?.visibility = View.GONE
             videoLeftControlsBar?.visibility = View.GONE
+            videoTopBackButton?.visibility = View.GONE
+            videoSpeedPicker?.visibility = View.GONE
+            videoFitPicker?.visibility = View.GONE
         }
     }
     private val hideVideoHudRunnable = Runnable {
@@ -564,7 +572,16 @@ class MainActivity : AppCompatActivity() {
         setupBackNavigation()
 
         val initialUrl = intent?.dataString
-        if (!initialUrl.isNullOrBlank()) {
+        val savedSession = SessionStore.load(this)
+        if (savedSession.tabs.isNotEmpty()) {
+            savedSession.tabs.forEachIndexed { idx, rt ->
+                createTab(rt.url, incognito = false, switchTo = idx == savedSession.activeIndex)
+                if (rt.title.isNotBlank()) tabs.lastOrNull()?.title = rt.title
+            }
+            if (!initialUrl.isNullOrBlank()) {
+                createTab(initialUrl, incognito = false, switchTo = true)
+            }
+        } else if (!initialUrl.isNullOrBlank()) {
             createTab(initialUrl, incognito = false, switchTo = true)
         } else {
             createTab(UrlUtils.HOME_URL, incognito = false, switchTo = true)
@@ -593,6 +610,20 @@ class MainActivity : AppCompatActivity() {
         if (intent.getBooleanExtra(EXTRA_OPEN_APPEARANCE_EDITOR, false)) {
             loadInCurrentTab(UrlUtils.HOME_URL)
             openAppearanceEditor()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // Ao voltar para o app, cancela o cronômetro/notificação de segundo plano
+        KeepAliveService.stop(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        SessionStore.save(this, tabs, currentIndex)
+        if (!isFinishing && !isChangingConfigurations) {
+            KeepAliveService.start(this)
         }
     }
 
@@ -626,6 +657,7 @@ class MainActivity : AppCompatActivity() {
         if (::homeSwipeHelper.isInitialized) homeSwipeHelper.cancel()
         AdBlocker.flushStats(this)
         Store.flushPending()
+        SessionStore.save(this, tabs, currentIndex)
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         val keepActiveRunning = inPip || customView != null
         tabs.forEachIndexed { idx, t ->
@@ -1052,22 +1084,43 @@ class MainActivity : AppCompatActivity() {
             lastSysTop = sys.top
             lastSysBottom = sys.bottom
 
+            val pos = AppSettings.toolbarPosition(this)
             val isHome = currentTab() == null || currentTab()?.url == UrlUtils.HOME_URL
-            val isFloating = if (isHome) AppSettings.toolbarStyle(this) == "floating" else false
-            val isTop = AppSettings.toolbarPosition(this) == "top"
-            val barBaseDp = if (isHome && isFloating) 62 else 58
+            val isTwoRow = pos == "two_row"
+            val isTop = pos == "top" || isTwoRow
+            val isFloating = if (isHome && !isTwoRow) AppSettings.toolbarStyle(this) == "floating" else false
+            val barBaseDp = when {
+                isTwoRow -> 56
+                isHome && isFloating -> 62
+                else -> 58
+            }
             val barGapDp = if (isHome && isFloating) 8 else 0
+            val showStrip = AppSettings.tabStripEnabled(this) && !isTwoRow && pos != "default" && !isFullscreen && customView == null
+            val stripExtra = if (showStrip) dp(40) else 0
 
             val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
             scrimLp.height = sys.top
             scrimLp.leftMargin = 0
             scrimLp.rightMargin = 0
             statusBarScrim.layoutParams = scrimLp
+            if (isTop && !isFullscreen && customView == null) {
+                statusBarScrim.visibility = View.VISIBLE
+                statusBarScrim.setBackgroundColor(getColor(R.color.surface_elevated))
+            }
             updateStatusBarAppearance(isHome)
 
             val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
-            wcLp.topMargin = if (isFullscreen || isHome) 0 else sys.top
-            wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (sys.bottom + dp(barBaseDp))
+            wcLp.topMargin = when {
+                isFullscreen || isHome -> 0
+                isTop -> sys.top + dp(barBaseDp + barGapDp) + stripExtra
+                else -> sys.top
+            }
+            wcLp.bottomMargin = when {
+                isFullscreen -> 0
+                isTwoRow -> sys.bottom + dp(52)
+                isTop -> 0
+                else -> sys.bottom + dp(barBaseDp) + stripExtra
+            }
             wcLp.leftMargin = sys.left
             wcLp.rightMargin = sys.right
             webContainer.layoutParams = wcLp
@@ -1077,7 +1130,7 @@ class MainActivity : AppCompatActivity() {
                 lp.height = dp(barBaseDp)
                 lp.topMargin = sys.top + dp(barGapDp)
                 lp.bottomMargin = 0
-                unifiedBar.setPadding(dp(10), 0, dp(6), 0)
+                unifiedBar.setPadding(dp(10), 0, if (isTwoRow) dp(10) else dp(6), 0)
             } else {
                 lp.height = dp(barBaseDp) + if (isFloating) 0 else sys.bottom
                 lp.topMargin = 0
@@ -1087,6 +1140,14 @@ class MainActivity : AppCompatActivity() {
             lp.leftMargin = sys.left
             lp.rightMargin = sys.right
             unifiedBar.layoutParams = lp
+
+            if (::twoRowNavBar.isInitialized) {
+                val navLp = twoRowNavBar.layoutParams as FrameLayout.LayoutParams
+                navLp.height = dp(52) + sys.bottom
+                navLp.bottomMargin = 0
+                twoRowNavBar.setPadding(0, 0, 0, sys.bottom)
+                twoRowNavBar.layoutParams = navLp
+            }
             applyHomeShortcutsOffset()
 
             val fbLp = findBar.layoutParams as FrameLayout.LayoutParams
@@ -2952,11 +3013,23 @@ class MainActivity : AppCompatActivity() {
                 bar.getHitRect(hitRect)
                 hitRect.contains(x.toInt(), y.toInt())
             } == true
+            val onTopBack = videoTopBackButton?.takeIf { it.visibility == View.VISIBLE }?.let { btn ->
+                btn.getHitRect(hitRect)
+                hitRect.contains(x.toInt(), y.toInt())
+            } == true
+            val onSpeedPicker = videoSpeedPicker?.takeIf { it.visibility == View.VISIBLE }?.let { p ->
+                p.getHitRect(hitRect)
+                hitRect.contains(x.toInt(), y.toInt())
+            } == true
+            val onFitPicker = videoFitPicker?.takeIf { it.visibility == View.VISIBLE }?.let { p ->
+                p.getHitRect(hitRect)
+                hitRect.contains(x.toInt(), y.toInt())
+            } == true
             val onReveal = videoOverlayRoot?.findViewWithTag<View>("video_reveal_btn")?.let { btn ->
                 btn.getHitRect(hitRect)
                 hitRect.contains(x.toInt(), y.toInt())
             } == true
-            onControls || onLeft || onReveal
+            onControls || onLeft || onTopBack || onSpeedPicker || onFitPicker || onReveal
         }
 
         val doubleTapDetector = GestureDetector(
@@ -3072,12 +3145,16 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 videoLeftControlsBar?.visibility = View.VISIBLE
                 videoControlsBar?.visibility = View.VISIBLE
+                videoTopBackButton?.visibility = View.VISIBLE
+                videoSpeedPicker?.visibility = View.GONE
+                videoFitPicker?.visibility = View.GONE
                 showVideoHud("Tela bloqueada")
                 videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
                 videoOverlayHandler.postDelayed({
                     if (videoScreenLocked) {
                         videoLeftControlsBar?.visibility = View.GONE
                         videoControlsBar?.visibility = View.GONE
+                        videoTopBackButton?.visibility = View.GONE
                     }
                 }, 2_200L)
             }
@@ -3158,81 +3235,189 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        // Left vertical controls bar (Via style: Bloquear + Mini janela PiP)
+        // Helper for subtle dark translucent pill background used only for floating vertical pickers
+        fun makePickerBg(): android.graphics.drawable.GradientDrawable {
+            return android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#D914161A"))
+                cornerRadius = dp(12).toFloat()
+            }
+        }
+
+        // Top-left back arrow to exit fullscreen (Via style: bare crisp white icon, no box)
+        val btnTopBack = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_arrow_back)
+            setColorFilter(Color.WHITE)
+            background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Voltar"
+            setOnClickListener {
+                if (videoScreenLocked) return@setOnClickListener
+                exitVideoFullscreen()
+            }
+        }
+        overlay.addView(
+            btnTopBack,
+            FrameLayout.LayoutParams(dp(44), dp(44), android.view.Gravity.TOP or android.view.Gravity.START).apply {
+                topMargin = dp(12)
+                marginStart = dp(10)
+            }
+        )
+
+        // Left vertical controls (Via style: bare floating white icons — Lock + PiP icon, no heavy pill box)
         val leftBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = android.view.Gravity.CENTER_HORIZONTAL
-            setPadding(dp(4), dp(6), dp(4), dp(6))
-            setBackgroundResource(R.drawable.bg_popup_dark)
+            background = null
         }
 
-        // Right vertical/top controls bar (Via style: Velocidade + Ajuste de tela + Girar + Sair)
+        // Right vertical controls (Via style: bare floating vertical column — Speed, Fit, Rotate)
         val controlsBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
-            setBackgroundResource(R.drawable.bg_popup_dark)
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            background = null
+        }
+
+        // Via-style vertical floating speed picker on the right edge
+        val speedPicker = LinearLayout(this).apply {
+            visibility = View.GONE
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(6), 0, dp(6))
+            background = makePickerBg()
+        }
+
+        // Via-style vertical floating screen-fit picker on the right edge
+        val fitPicker = LinearLayout(this).apply {
+            visibility = View.GONE
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(6), 0, dp(6))
+            background = makePickerBg()
+        }
+
+        val speeds = floatArrayOf(3.0f, 2.0f, 1.5f, 1.25f, 1.0f, 0.75f, 0.5f)
+        val speedButtons = mutableListOf<Pair<Float, TextView>>()
+
+        fun formatSpeedShort(rate: Float): String {
+            return if (rate == rate.toInt().toFloat()) "${rate.toInt()}.0x" else "${rate}x"
+        }
+
+        fun formatSpeedMenu(rate: Float): String {
+            return if (rate == rate.toInt().toFloat()) "${rate.toInt()}.0" else "$rate"
+        }
+
+        fun refreshSpeedHighlights() {
+            speedButtons.forEach { (rate, tv) ->
+                val active = abs(rate - videoPlaybackSpeed) < 0.01f
+                tv.setBackgroundColor(if (active) Color.parseColor("#38FFFFFF") else Color.TRANSPARENT)
+                tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#CCFFFFFF"))
+                tv.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
         }
 
         val btnSpeed = TextView(this).apply {
-            text = if (videoPlaybackSpeed == videoPlaybackSpeed.toInt().toFloat()) "${videoPlaybackSpeed.toInt()}.0x" else "${videoPlaybackSpeed}x"
+            text = formatSpeedShort(videoPlaybackSpeed)
             setTextColor(Color.WHITE)
-            textSize = 12f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            textSize = 13f
+            setTypeface(null, android.graphics.Typeface.BOLD)
             gravity = android.view.Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            setShadowLayer(4f, 0f, 1f, Color.parseColor("#CC000000"))
             contentDescription = "Velocidade de reprodução"
             setOnClickListener {
                 if (videoScreenLocked) return@setOnClickListener
-                val speeds = floatArrayOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
-                val labels = arrayOf("0.5x", "0.75x", "1.0x (Normal)", "1.25x", "1.5x", "2.0x", "3.0x")
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
-                    .setTitle("Velocidade de reprodução")
-                    .setItems(labels) { _, which ->
-                        val r = speeds[which]
-                        setActiveVideoPlaybackRate(r)
-                        text = if (r == r.toInt().toFloat()) "${r.toInt()}.0x" else "${r}x"
-                        scheduleHideVideoControls()
-                    }
-                    .show()
+                fitPicker.visibility = View.GONE
+                val show = speedPicker.visibility != View.VISIBLE
+                if (show) {
+                    refreshSpeedHighlights()
+                    speedPicker.visibility = View.VISIBLE
+                    videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
+                } else {
+                    speedPicker.visibility = View.GONE
+                    scheduleHideVideoControls()
+                }
             }
         }
-        controlsBar.addView(btnSpeed, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
 
-        val btnFit = TextView(this).apply {
-            text = when (videoScaleMode) {
-                "cover" -> "Preencher"
-                "fill" -> "Esticar"
-                else -> "Ajustar"
+        speeds.forEach { r ->
+            val tv = TextView(this).apply {
+                text = formatSpeedMenu(r)
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(18), dp(8), dp(18), dp(8))
+                setOnClickListener {
+                    setActiveVideoPlaybackRate(r)
+                    btnSpeed.text = formatSpeedShort(r)
+                    refreshSpeedHighlights()
+                    speedPicker.visibility = View.GONE
+                    scheduleHideVideoControls()
+                }
             }
-            setTextColor(Color.WHITE)
-            textSize = 12f
-            gravity = android.view.Gravity.CENTER
-            setPadding(dp(8), dp(6), dp(8), dp(6))
+            speedButtons.add(r to tv)
+            speedPicker.addView(tv, LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        refreshSpeedHighlights()
+
+        val fitModes = arrayOf("contain" to "Ajustar", "cover" to "Preencher", "fill" to "Esticar")
+        val fitButtons = mutableListOf<Pair<String, TextView>>()
+
+        fun refreshFitHighlights() {
+            fitButtons.forEach { (mode, tv) ->
+                val active = mode == videoScaleMode
+                tv.setBackgroundColor(if (active) Color.parseColor("#38FFFFFF") else Color.TRANSPARENT)
+                tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#CCFFFFFF"))
+                tv.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            }
+        }
+
+        val btnFit = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_aspect_ratio)
+            setColorFilter(Color.WHITE)
+            background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "Ajuste de tela"
             setOnClickListener {
                 if (videoScreenLocked) return@setOnClickListener
-                val modes = arrayOf("contain", "cover", "fill")
-                val labels = arrayOf("Ajustar", "Preencher", "Esticar")
-                com.google.android.material.dialog.MaterialAlertDialogBuilder(this@MainActivity)
-                    .setTitle("Ajuste de tela")
-                    .setItems(labels) { _, which ->
-                        setActiveVideoScaleMode(modes[which], labels[which])
-                        text = labels[which]
-                        scheduleHideVideoControls()
-                    }
-                    .show()
+                speedPicker.visibility = View.GONE
+                val show = fitPicker.visibility != View.VISIBLE
+                if (show) {
+                    refreshFitHighlights()
+                    fitPicker.visibility = View.VISIBLE
+                    videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
+                } else {
+                    fitPicker.visibility = View.GONE
+                    scheduleHideVideoControls()
+                }
             }
         }
-        controlsBar.addView(btnFit, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(40)))
+
+        fitModes.forEach { (mode, label) ->
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 13f
+                gravity = android.view.Gravity.CENTER
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                setOnClickListener {
+                    setActiveVideoScaleMode(mode, label)
+                    refreshFitHighlights()
+                    fitPicker.visibility = View.GONE
+                    scheduleHideVideoControls()
+                }
+            }
+            fitButtons.add(mode to tv)
+            fitPicker.addView(tv, LinearLayout.LayoutParams(dp(106), LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        refreshFitHighlights()
 
         val btnOrientation = ImageButton(this).apply {
             setImageResource(R.drawable.ic_orientation)
             setColorFilter(Color.WHITE)
             background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "Girar tela"
             setOnClickListener {
                 if (videoScreenLocked) return@setOnClickListener
+                speedPicker.visibility = View.GONE
+                fitPicker.visibility = View.GONE
                 val currentLand = resources.configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
                 requestedOrientation = if (currentLand) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -3243,53 +3428,50 @@ class MainActivity : AppCompatActivity() {
                 scheduleHideVideoControls()
             }
         }
-        controlsBar.addView(btnOrientation, LinearLayout.LayoutParams(dp(40), dp(40)))
 
-        val btnExitPlayer = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_close)
-            setColorFilter(Color.WHITE)
-            background = null
-            contentDescription = "Sair da tela cheia"
-            setOnClickListener {
-                if (videoScreenLocked) return@setOnClickListener
-                exitVideoFullscreen()
-            }
-        }
-        controlsBar.addView(btnExitPlayer, LinearLayout.LayoutParams(dp(40), dp(40)))
+        controlsBar.addView(btnSpeed, LinearLayout.LayoutParams(dp(44), dp(40)))
+        controlsBar.addView(btnFit, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
+        controlsBar.addView(btnOrientation, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
 
         val btnLock = ImageButton(this).apply {
             setImageResource(R.drawable.ic_lock)
             setColorFilter(Color.WHITE)
             background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             contentDescription = "Bloquear tela"
             setOnClickListener {
                 videoScreenLocked = !videoScreenLocked
                 lockShield.visibility = if (videoScreenLocked) View.VISIBLE else View.GONE
                 setColorFilter(if (videoScreenLocked) Color.parseColor("#38BDF8") else Color.WHITE)
                 controlsBar.alpha = if (videoScreenLocked) 0.35f else 1f
+                btnTopBack.alpha = if (videoScreenLocked) 0.35f else 1f
+                btnTopBack.isEnabled = !videoScreenLocked
                 btnOrientation.isEnabled = !videoScreenLocked
                 btnSpeed.isEnabled = !videoScreenLocked
                 btnFit.isEnabled = !videoScreenLocked
-                btnExitPlayer.isEnabled = !videoScreenLocked
+                speedPicker.visibility = View.GONE
+                fitPicker.visibility = View.GONE
                 showVideoHud(if (videoScreenLocked) "Tela bloqueada" else "Tela desbloqueada")
                 if (!videoScreenLocked) scheduleHideVideoControls()
             }
         }
-        leftBar.addView(btnLock, LinearLayout.LayoutParams(dp(40), dp(40)))
 
-        val btnPip = TextView(this).apply {
-            text = "PiP"
-            setTextColor(Color.WHITE)
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            gravity = android.view.Gravity.CENTER
-            contentDescription = "Mini janela"
+        val btnPip = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_pip)
+            setColorFilter(Color.WHITE)
+            background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Mini janela (PiP)"
             setOnClickListener {
                 if (videoScreenLocked) return@setOnClickListener
+                speedPicker.visibility = View.GONE
+                fitPicker.visibility = View.GONE
                 enterVideoPipMode()
             }
         }
-        leftBar.addView(btnPip, LinearLayout.LayoutParams(dp(40), dp(36)))
+
+        leftBar.addView(btnLock, LinearLayout.LayoutParams(dp(42), dp(42)))
+        leftBar.addView(btnPip, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(10) })
 
         overlay.addView(
             leftBar,
@@ -3302,22 +3484,45 @@ class MainActivity : AppCompatActivity() {
             }
         )
 
-        val barLp = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            android.view.Gravity.TOP or android.view.Gravity.END
-        ).apply {
-            topMargin = dp(16)
-            marginEnd = dp(16)
-        }
-        overlay.addView(controlsBar, barLp)
+        overlay.addView(
+            controlsBar,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END
+            ).apply {
+                marginEnd = dp(12)
+            }
+        )
 
-        // Small always-accessible corner reveal tap zone when controls are hidden
+        overlay.addView(
+            speedPicker,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END
+            ).apply {
+                marginEnd = dp(58)
+            }
+        )
+
+        overlay.addView(
+            fitPicker,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.END
+            ).apply {
+                marginEnd = dp(58)
+            }
+        )
+
+        // Subtle corner reveal icon so controls are always recoverable even if page swallows taps
         val revealBtn = ImageButton(this).apply {
             tag = "video_reveal_btn"
             setImageResource(R.drawable.ic_tune)
-            setColorFilter(Color.parseColor("#CCFFFFFF"))
-            alpha = 0.55f
+            setColorFilter(Color.parseColor("#B3FFFFFF"))
+            alpha = 0.4f
             background = null
             contentDescription = "Controles do player"
             setOnClickListener {
@@ -3325,12 +3530,18 @@ class MainActivity : AppCompatActivity() {
                 val nextVis = if (visible) View.GONE else View.VISIBLE
                 controlsBar.visibility = nextVis
                 leftBar.visibility = nextVis
-                if (!visible && !videoScreenLocked) scheduleHideVideoControls()
+                btnTopBack.visibility = nextVis
+                if (visible) {
+                    speedPicker.visibility = View.GONE
+                    fitPicker.visibility = View.GONE
+                } else if (!videoScreenLocked) {
+                    scheduleHideVideoControls()
+                }
             }
         }
         val revealLp = FrameLayout.LayoutParams(dp(36), dp(36), android.view.Gravity.BOTTOM or android.view.Gravity.END).apply {
-            bottomMargin = dp(16)
-            marginEnd = dp(16)
+            bottomMargin = dp(14)
+            marginEnd = dp(14)
         }
         overlay.addView(revealBtn, revealLp)
 
@@ -3345,6 +3556,9 @@ class MainActivity : AppCompatActivity() {
         videoLockShield = lockShield
         videoLeftControlsBar = leftBar
         videoControlsBar = controlsBar
+        videoTopBackButton = btnTopBack
+        videoSpeedPicker = speedPicker
+        videoFitPicker = fitPicker
         videoHudPill = hud
         videoSideHud = sideHud
         videoSideTitle = sideTitle
