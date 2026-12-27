@@ -19,7 +19,7 @@ if (!hasReleaseSigning) {
 
 def computedVersionCode = project.hasProperty('versionCodeOverride')
     ? project.property('versionCodeOverride').toString().trim().toInteger()
-    : 24
+    : 23
 
 android {
     namespace 'com.project.atlas'
@@ -82,5 +82,4 @@ dependencies {
     implementation 'androidx.viewpager2:viewpager2:1.1.0'
     implementation 'androidx.webkit:webkit:1.15.0'
     implementation 'com.google.zxing:core:3.5.3'
-    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
 }

@@ -279,7 +279,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeShortcutsContainer: LinearLayout
 
     private lateinit var unifiedBar: LinearLayout
-    private lateinit var swipeRefresh: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
     private var privateSessionActive = false
     private val privateProfileName = "atlas-private"
     private lateinit var urlPill: LinearLayout
@@ -926,12 +925,6 @@ class MainActivity : AppCompatActivity() {
         homeShortcutsContainer = homeView.findViewById(R.id.homeShortcutsContainer)
 
         unifiedBar = findViewById(R.id.unifiedBar)
-        swipeRefresh = findViewById(R.id.swipeRefresh)
-        swipeRefresh.setOnRefreshListener {
-            val wv = currentTab()?.webView
-            if (wv != null) wv.reload() else swipeRefresh.isRefreshing = false
-        }
-        swipeRefresh.setOnChildScrollUpCallback { _, _ -> currentTab()?.webView?.canScrollVertically(-1) == true }
         urlPill = findViewById(R.id.urlPill)
         urlLeadingIcon = findViewById(R.id.urlLeadingIcon)
         urlDisplay = findViewById(R.id.urlDisplay)
@@ -1041,12 +1034,12 @@ class MainActivity : AppCompatActivity() {
             statusBarScrim.layoutParams = scrimLp
             updateStatusBarAppearance(isHome)
 
-            val wcLp = swipeRefresh.layoutParams as FrameLayout.LayoutParams
+            val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
             wcLp.topMargin = if (isFullscreen || isHome) 0 else sys.top
             wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (sys.bottom + dp(barBaseDp))
             wcLp.leftMargin = sys.left
             wcLp.rightMargin = sys.right
-            swipeRefresh.layoutParams = wcLp
+            webContainer.layoutParams = wcLp
 
             val lp = unifiedBar.layoutParams as FrameLayout.LayoutParams
             if (isTop) {
@@ -1340,10 +1333,10 @@ class MainActivity : AppCompatActivity() {
         val scrimLp = statusBarScrim.layoutParams as FrameLayout.LayoutParams
         scrimLp.height = lastSysTop
         statusBarScrim.layoutParams = scrimLp
-        val wcLp = swipeRefresh.layoutParams as FrameLayout.LayoutParams
+        val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
         wcLp.topMargin = if (isFullscreen || isHome) 0 else lastSysTop
         wcLp.bottomMargin = if (isFullscreen || isTop) 0 else (lastSysBottom + dp(if (isHome && isFloating) 62 else 58))
-        swipeRefresh.layoutParams = wcLp
+        webContainer.layoutParams = wcLp
         updateStatusBarAppearance(isHome)
         ViewCompat.requestApplyInsets(findViewById(R.id.rootContainer))
         if (isHome && !AppSettings.homeSearchVisible(this)) {
@@ -1690,7 +1683,6 @@ class MainActivity : AppCompatActivity() {
                 val target = url.orEmpty()
                 tab.url = target
                 tab.isLoading = false
-                swipeRefresh.isRefreshing = false
                 tab.title = view?.title?.ifBlank { target } ?: target
                 if (view != null && AppSettings.jsEnabled(this@MainActivity)) {
                     view.evaluateJavascript(PrivacyScripts.MEDIA_DETECTOR_JS, null)
@@ -2161,13 +2153,10 @@ class MainActivity : AppCompatActivity() {
         webContainer.removeAllViews()
         if (tab.url == UrlUtils.HOME_URL) {
             homeView.visibility = View.VISIBLE
-            swipeRefresh.isRefreshing = false
-            swipeRefresh.isEnabled = false
             webContainer.visibility = View.GONE
             urlPill.background?.setTintList(null)
         } else {
             homeView.visibility = View.GONE
-            swipeRefresh.isEnabled = !AppSettings.gestureNav(this)
             webContainer.visibility = View.VISIBLE
             (tab.webView.parent as? ViewGroup)?.removeView(tab.webView)
             webContainer.addView(
@@ -3061,10 +3050,10 @@ class MainActivity : AppCompatActivity() {
             tabStripScroll.visibility = View.GONE
             btnDetectorPill.visibility = View.GONE
             btnExitFullscreen.visibility = View.VISIBLE
-            val wcLp = swipeRefresh.layoutParams as FrameLayout.LayoutParams
+            val wcLp = webContainer.layoutParams as FrameLayout.LayoutParams
             wcLp.topMargin = 0
             wcLp.bottomMargin = 0
-            swipeRefresh.layoutParams = wcLp
+            webContainer.layoutParams = wcLp
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             showSystemBarsAfterFullscreen()

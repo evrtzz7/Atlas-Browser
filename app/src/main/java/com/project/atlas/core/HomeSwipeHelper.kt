@@ -287,7 +287,6 @@ class HomeSwipeHelper(
             return true
         }
 
-        // Movimento vertical quando a página já está rolada pertence à WebView
         if (abs(dy) > touchSlop * 1.3f && abs(dy) > abs(dx) * vertYieldRatio) {
             if (dy < 0f || canWebScrollUp()) {
                 resetTracking(hideIndicator = false)
