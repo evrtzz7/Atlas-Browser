@@ -235,7 +235,7 @@ class GesturesActivity : AppCompatActivity() {
         }
 
         val header = TextView(this).apply {
-            text = "Gestures"
+            text = "Gestos"
             textSize = 13f
             setTextColor(ContextCompat.getColor(context, R.color.accent))
             setPadding(0, dp(16), 0, dp(6))
@@ -273,10 +273,10 @@ class GesturesActivity : AppCompatActivity() {
             subSwitches.add(sw)
         }
 
-        addSubToggle("Swipe to seek", ActionRegistry.KEY_VIDEO_SWIPE_SEEK, false)
-        addSubToggle("Hold to speed up", ActionRegistry.KEY_VIDEO_HOLD_SPEED, false)
-        addSubToggle("Adjust volume", ActionRegistry.KEY_VIDEO_ADJUST_VOLUME, false)
-        addSubToggle("Adjust brightness", ActionRegistry.KEY_VIDEO_ADJUST_BRIGHTNESS, false)
+        addSubToggle("Deslizar para avançar/voltar", ActionRegistry.KEY_VIDEO_SWIPE_SEEK, false)
+        addSubToggle("Segurar para acelerar", ActionRegistry.KEY_VIDEO_HOLD_SPEED, false)
+        addSubToggle("Ajustar volume", ActionRegistry.KEY_VIDEO_ADJUST_VOLUME, false)
+        addSubToggle("Ajustar brilho", ActionRegistry.KEY_VIDEO_ADJUST_BRIGHTNESS, false)
 
         fun applyMasterState(enabled: Boolean) {
             header.alpha = if (enabled) 1f else 0.45f
