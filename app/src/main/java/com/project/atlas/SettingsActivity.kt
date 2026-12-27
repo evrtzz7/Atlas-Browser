@@ -410,6 +410,56 @@ class SettingsActivity : AppCompatActivity() {
             findPreference<Preference>("import_backup")?.setOnPreferenceClickListener {
                 (activity as? SettingsActivity)?.launchImport(); true
             }
+            findPreference<androidx.preference.SwitchPreferenceCompat>("web_debug_enabled")?.setOnPreferenceChangeListener { _, newValue ->
+                val enabled = newValue as? Boolean ?: false
+                if (enabled) {
+                    MaterialAlertDialogBuilder(requireContext())
+                        .setTitle("Depuração de página da web")
+                        .setMessage("Ativada. Conecte o aparelho via USB e abra chrome://inspect no navegador do computador para inspecionar as abas do Atlas Browser.")
+                        .setPositiveButton(R.string.ok, null)
+                        .show()
+                }
+                true
+            }
+            findPreference<androidx.preference.SwitchPreferenceCompat>("ignore_ssl_warnings")?.let { pref ->
+                pref.setOnPreferenceChangeListener { _, newValue ->
+                    val wantEnable = newValue as? Boolean ?: false
+                    if (!wantEnable) return@setOnPreferenceChangeListener true
+                    val ctx = requireContext()
+                    val pad = (20 * ctx.resources.displayMetrics.density).toInt()
+                    val box = LinearLayout(ctx).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(pad, pad / 2, pad, 0)
+                    }
+                    val warning = TextView(ctx).apply {
+                        text = "Ignorar avisos de certificado SSL permite abrir páginas com certificados inválidos ou expirados. Isso expõe sua conexão a interceptação."
+                        textSize = 14f
+                    }
+                    val confirmCheck = android.widget.CheckBox(ctx).apply {
+                        text = "Eu sei que isso pode tornar a conexão insegura"
+                        setPadding(0, pad / 2, 0, 0)
+                    }
+                    box.addView(warning)
+                    box.addView(confirmCheck)
+                    val dialog = MaterialAlertDialogBuilder(ctx)
+                        .setTitle("Aviso de segurança")
+                        .setView(box)
+                        .setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.ok) { _, _ ->
+                            pref.isChecked = true
+                        }
+                        .create()
+                    dialog.setOnShowListener {
+                        val posBtn = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                        posBtn.isEnabled = false
+                        confirmCheck.setOnCheckedChangeListener { _, checked ->
+                            posBtn.isEnabled = checked
+                        }
+                    }
+                    dialog.show()
+                    false
+                }
+            }
         }
 
         private fun showAdblockStatsDialog() {
