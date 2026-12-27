@@ -68,6 +68,12 @@ class QrScannerActivity : AppCompatActivity() {
     private var captureSession: CameraCaptureSession? = null
     private var backgroundThread: HandlerThread? = null
     private var backgroundHandler: Handler? = null
+    private var imageReader: android.media.ImageReader? = null
+    private var lastDecodeAt = 0L
+    private val decodedOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val qrReader = com.google.zxing.MultiFormatReader().apply {
+        setHints(mapOf(com.google.zxing.DecodeHintType.POSSIBLE_FORMATS to listOf(com.google.zxing.BarcodeFormat.QR_CODE)))
+    }
 
     private var isSurfaceReady: Boolean = false
     private var isTorchOn: Boolean = false
@@ -379,9 +385,15 @@ class QrScannerActivity : AppCompatActivity() {
     private fun createPreviewSession(camera: CameraDevice) {
         if (!isSurfaceReady) return
         val surface = surfaceView.holder.surface ?: return
+        imageReader?.close()
+        val reader = android.media.ImageReader.newInstance(1280, 720, android.graphics.ImageFormat.YUV_420_888, 2)
+        reader.setOnImageAvailableListener({ r -> decodeFrame(r) }, backgroundHandler)
+        imageReader = reader
+        val readerSurface = reader.surface
         try {
             val requestBuilder = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW).apply {
                 addTarget(surface)
+                addTarget(readerSurface)
                 set(
                     CaptureRequest.CONTROL_AF_MODE,
                     CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
@@ -393,7 +405,7 @@ class QrScannerActivity : AppCompatActivity() {
 
             @Suppress("DEPRECATION")
             camera.createCaptureSession(
-                listOf(surface),
+                listOf(surface, readerSurface),
                 object : CameraCaptureSession.StateCallback() {
                     override fun onConfigured(session: CameraCaptureSession) {
                         if (cameraDevice == null) return
@@ -419,6 +431,43 @@ class QrScannerActivity : AppCompatActivity() {
             )
         } catch (_: Exception) {
             // Sessão será recriada no próximo ciclo onResume
+        }
+    }
+
+    /** Le a luminancia (Y) de cada quadro e procura um QR code. Roda na thread de fundo da camera. */
+    private fun decodeFrame(reader: android.media.ImageReader) {
+        val image = reader.acquireLatestImage() ?: return
+        try {
+            val now = System.currentTimeMillis()
+            if (decodedOnce.get() || now - lastDecodeAt < 120L) return
+            lastDecodeAt = now
+            val width = image.width
+            val height = image.height
+            val plane = image.planes[0]
+            val rowStride = plane.rowStride
+            val buffer = plane.buffer
+            val luma = ByteArray(width * height)
+            for (row in 0 until height) {
+                buffer.position(row * rowStride)
+                buffer.get(luma, row * width, width)
+            }
+            val source = com.google.zxing.PlanarYUVLuminanceSource(luma, width, height, 0, 0, width, height, false)
+            val bitmap = com.google.zxing.BinaryBitmap(com.google.zxing.common.HybridBinarizer(source))
+            val result = try {
+                qrReader.decodeWithState(bitmap)
+            } catch (_: com.google.zxing.ReaderException) {
+                null
+            } finally {
+                qrReader.reset()
+            }
+            if (result != null && decodedOnce.compareAndSet(false, true)) {
+                val text = result.text
+                runOnUiThread { returnQrResult(text) }
+            }
+        } catch (_: Exception) {
+            // quadro ruim: ignora e tenta o proximo
+        } finally {
+            image.close()
         }
     }
 

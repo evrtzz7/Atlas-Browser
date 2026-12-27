@@ -61,6 +61,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.appcompat.app.AlertDialog
+import androidx.webkit.ProfileStore
 import com.google.android.material.snackbar.Snackbar
 import androidx.core.view.WindowInsetsControllerCompat
 import android.webkit.SslErrorHandler
@@ -277,6 +279,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var homeShortcutsContainer: LinearLayout
 
     private lateinit var unifiedBar: LinearLayout
+    private lateinit var swipeRefresh: androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+    private var privateSessionActive = false
+    private val privateProfileName = "atlas-private"
     private lateinit var urlPill: LinearLayout
     private lateinit var urlLeadingIcon: ImageView
     private lateinit var urlDisplay: TextView
@@ -882,6 +887,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (privateSessionActive) deletePrivateProfile()
         if (AtlasDownloader.onDownloadCompleted === downloadCompletedListener) {
             AtlasDownloader.onDownloadCompleted = null
         }
@@ -919,12 +925,19 @@ class MainActivity : AppCompatActivity() {
         homeShortcutsContainer = homeView.findViewById(R.id.homeShortcutsContainer)
 
         unifiedBar = findViewById(R.id.unifiedBar)
+        swipeRefresh = findViewById(R.id.swipeRefresh)
+        swipeRefresh.setOnRefreshListener {
+            val wv = currentTab()?.webView
+            if (wv != null) wv.reload() else swipeRefresh.isRefreshing = false
+        }
+        swipeRefresh.setOnChildScrollUpCallback { _, _ -> currentTab()?.webView?.canScrollVertically(-1) == true }
         urlPill = findViewById(R.id.urlPill)
         urlLeadingIcon = findViewById(R.id.urlLeadingIcon)
         urlDisplay = findViewById(R.id.urlDisplay)
         adblockCountBadge = findViewById(R.id.adblockCountBadge)
         btnQrScan = findViewById(R.id.btnQrScan)
         btnStopReload = findViewById(R.id.btnStopReload)
+        btnStopReload.setOnLongClickListener { showTabHistory(); true }
         btnDetectorPill = findViewById(R.id.btnDetectorPill)
         btnExitFullscreen = findViewById(R.id.btnExitFullscreen)
         btnStopReload.setOnClickListener {
@@ -1512,15 +1525,18 @@ class MainActivity : AppCompatActivity() {
         wv.addJavascriptInterface(AtlasBlobBridge(this), "AtlasBlobBridge")
         val s = wv.settings
         s.javaScriptEnabled = AppSettings.jsEnabled(this)
-        s.domStorageEnabled = !tab.isPrivate
-        s.databaseEnabled = !tab.isPrivate
+        // armazenamento local ligado tambem na aba anonima: o perfil dela e isolado e apagado ao fechar
+        s.domStorageEnabled = true
+        s.databaseEnabled = true
         s.builtInZoomControls = true
         s.displayZoomControls = false
         if (AppSettings.forceZoom(this)) s.setSupportZoom(true)
         WebView.setWebContentsDebuggingEnabled(AppSettings.webDebugEnabled(this))
         s.useWideViewPort = true
         s.loadWithOverviewMode = true
-        s.cacheMode = WebSettings.LOAD_DEFAULT
+        s.cacheMode = if (tab.isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+        @Suppress("DEPRECATION")
+        s.saveFormData = !tab.isPrivate
         s.setNeedInitialFocus(false)
         wv.isHorizontalScrollBarEnabled = false
         s.textZoom = AppSettings.textZoom(this)
@@ -1673,6 +1689,7 @@ class MainActivity : AppCompatActivity() {
                 val target = url.orEmpty()
                 tab.url = target
                 tab.isLoading = false
+                swipeRefresh.isRefreshing = false
                 tab.title = view?.title?.ifBlank { target } ?: target
                 if (view != null && AppSettings.jsEnabled(this@MainActivity)) {
                     view.evaluateJavascript(PrivacyScripts.MEDIA_DETECTOR_JS, null)
@@ -1937,7 +1954,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun createTab(url: String, incognito: Boolean, switchTo: Boolean) {
+        if (incognito && !isolatedTabsSupported()) {
+            showDarkSnackbar(getString(R.string.incognito_unsupported))
+            return
+        }
         val wv = WebView(this)
+        if (incognito) {
+            // perfil proprio: cookies, armazenamento e cache separados das abas normais
+            ProfileStore.getInstance().getOrCreateProfile(privateProfileName)
+            WebViewCompat.setProfile(wv, privateProfileName)
+            privateSessionActive = true
+        }
         val tab = BrowserTab(webView = wv, isPrivate = incognito).apply {
             this.url = url
             this.title = if (url == UrlUtils.HOME_URL) getString(R.string.home_page) else url
@@ -2211,6 +2238,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateTabCount() {
         tabCountText.text = tabs.size.toString()
         refreshTabStrip()
+        val anyPrivate = tabs.any { it.isPrivate }
+        if (privateSessionActive && !anyPrivate) deletePrivateProfile()
+        privateSessionActive = anyPrivate
         tabCountText.animate().cancel()
         tabCountText.animate().scaleX(1.25f).scaleY(1.25f).setDuration(110L).withEndAction {
             tabCountText.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
@@ -2550,6 +2580,35 @@ class MainActivity : AppCompatActivity() {
         } else {
             btnDetectorPill.visibility = View.GONE
         }
+    }
+
+    private fun isolatedTabsSupported(): Boolean =
+        WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)
+
+    /** Apaga o perfil da aba anonima (cookies, armazenamento e cache dela). Nao mexe nas abas normais. */
+    private fun deletePrivateProfile() {
+        if (!isolatedTabsSupported()) return
+        runCatching { ProfileStore.getInstance().deleteProfile(privateProfileName) }
+    }
+
+    /** Mostra as paginas desta aba e deixa escolher para onde ir. */
+    private fun showTabHistory() {
+        val wv = currentTab()?.webView ?: return
+        val list = wv.copyBackForwardList()
+        if (list.size <= 1) return
+        val titles = (0 until list.size).map { i ->
+            val item = list.getItemAtIndex(i)
+            (item.title?.takeIf { it.isNotBlank() } ?: item.url.orEmpty()).take(80)
+        }.toTypedArray()
+        val current = list.currentIndex
+        AlertDialog.Builder(this)
+            .setTitle(getString(R.string.tab_history_title))
+            .setSingleChoiceItems(titles, current) { dialog, which ->
+                wv.goBackOrForward(which - current)
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showDarkSnackbar(msg: String) {
@@ -3569,6 +3628,15 @@ class MainActivity : AppCompatActivity() {
         }
         runCatching {
             removed.webView.stopLoading()
+            if (removed.isPrivate) {
+                removed.webView.clearCache(true)
+                removed.webView.clearHistory()
+                removed.webView.clearFormData()
+                if (tabs.none { it.isPrivate }) {
+                    CookieManager.getInstance().removeSessionCookies(null)
+                    CookieManager.getInstance().flush()
+                }
+            }
             (removed.webView.parent as? ViewGroup)?.removeView(removed.webView)
             removed.webView.destroy()
         }

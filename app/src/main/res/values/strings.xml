@@ -107,4 +107,6 @@
     <string name="error_page_back">Voltar</string>
     <string name="error_ssl_title">Conexão não segura</string>
     <string name="error_ssl_body">O certificado deste site não pôde ser verificado. Seus dados podem estar em risco.</string>
+    <string name="tab_history_title">Histórico desta aba</string>
+    <string name="incognito_unsupported">Abas anônimas separadas precisam de um WebView mais novo. Atualize o Android System WebView.</string>
 </resources>

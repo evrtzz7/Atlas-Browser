@@ -39,3 +39,7 @@
 -keepclassmembers class androidx.appcompat.view.menu.MenuPopupHelper {
     public void setForceShowIcon(boolean);
 }
+
+# Keep ZXing QR decoder
+-keep class com.google.zxing.** { *; }
+-dontwarn com.google.zxing.**
