@@ -60,9 +60,9 @@ class HomeSwipeHelper(
     private val navFlingVelocityPx = dp(600f)
 
     // Gestos verticais da Home e Pull-down-to-search da WebView
-    private val homeSwipeDownThresholdPx = dp(44f)
+    private val homeSwipeDownThresholdPx = dp(38f)
     private val homeSwipeUpThresholdPx = dp(56f)
-    private val homeFlingDownVelocityPx = dp(650f)
+    private val homeFlingDownVelocityPx = dp(550f)
     private val webPullDownThresholdPx = dp(64f)
     private val webPullDownFlingVelocityPx = dp(700f)
 
@@ -96,7 +96,7 @@ class HomeSwipeHelper(
                 startY = ev.rawY
 
                 // 1) Omnibox aberta: swipe para baixo fecha teclado + overlay
-                if (isOmniboxOpen() && AppSettings.gestureNav(context)) {
+                if (isOmniboxOpen()) {
                     mode = Mode.OMNIBOX_SWIPE_DOWN
                     obtainVelocityTracker(ev)
                     return false
@@ -108,7 +108,7 @@ class HomeSwipeHelper(
                 }
 
                 // 2) Home visível: arrastar para baixo/cima abre Omnibox
-                if (isHomeVisible() && AppSettings.gestureNav(context)) {
+                if (isHomeVisible()) {
                     mode = Mode.HOME_VERTICAL
                     obtainVelocityTracker(ev)
                     return false
