@@ -320,6 +320,8 @@ class MainActivity : AppCompatActivity() {
             videoTopBackButton?.visibility = View.GONE
             videoSpeedPicker?.visibility = View.GONE
             videoFitPicker?.visibility = View.GONE
+            videoOverlayRoot?.findViewWithTag<View>("video_left_menu")?.visibility = View.GONE
+            videoOverlayRoot?.findViewWithTag<View>("video_speed_badge")?.visibility = View.GONE
         }
     }
     private val hideVideoHudRunnable = Runnable {
@@ -3090,7 +3092,15 @@ class MainActivity : AppCompatActivity() {
                 btn.getHitRect(hitRect)
                 hitRect.contains(x.toInt(), y.toInt())
             } == true
-            onControls || onLeft || onTopBack || onSpeedPicker || onFitPicker || onReveal
+            val onLeftMenu = videoOverlayRoot?.findViewWithTag<View>("video_left_menu")?.takeIf { it.visibility == View.VISIBLE }?.let { v ->
+                v.getHitRect(hitRect)
+                hitRect.contains(x.toInt(), y.toInt())
+            } == true
+            val onSpeedBadge = videoOverlayRoot?.findViewWithTag<View>("video_speed_badge")?.takeIf { it.visibility == View.VISIBLE }?.let { v ->
+                v.getHitRect(hitRect)
+                hitRect.contains(x.toInt(), y.toInt())
+            } == true
+            onControls || onLeft || onTopBack || onSpeedPicker || onFitPicker || onReveal || onLeftMenu || onSpeedBadge
         }
 
         val doubleTapDetector = GestureDetector(
@@ -3235,6 +3245,8 @@ class MainActivity : AppCompatActivity() {
                 videoTopBackButton?.visibility = View.VISIBLE
                 videoSpeedPicker?.visibility = View.GONE
                 videoFitPicker?.visibility = View.GONE
+                videoOverlayRoot?.findViewWithTag<View>("video_left_menu")?.visibility = View.GONE
+                videoOverlayRoot?.findViewWithTag<View>("video_speed_badge")?.visibility = View.VISIBLE
                 showVideoHud("Tela bloqueada")
                 videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
                 videoOverlayHandler.postDelayed({
@@ -3325,8 +3337,9 @@ class MainActivity : AppCompatActivity() {
         // Helper for subtle dark translucent pill background used only for floating vertical pickers
         fun makePickerBg(): android.graphics.drawable.GradientDrawable {
             return android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.parseColor("#D914161A"))
-                cornerRadius = dp(12).toFloat()
+                setColor(Color.parseColor("#E014161A"))
+                cornerRadius = dp(14).toFloat()
+                setStroke(1, Color.parseColor("#26FFFFFF"))
             }
         }
 
@@ -3394,6 +3407,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val speedBadgePill = TextView(this).apply {
+            tag = "video_speed_badge"
             text = formatSpeedShort(videoPlaybackSpeed).uppercase()
             setTextColor(Color.WHITE)
             textSize = 11f
@@ -3478,6 +3492,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 if (videoScreenLocked) return@setOnClickListener
                 fitPicker.visibility = View.GONE
+                videoOverlayRoot?.findViewWithTag<View>("video_left_menu")?.visibility = View.GONE
                 val show = speedPicker.visibility != View.VISIBLE
                 if (show) {
                     refreshSpeedHighlights()
@@ -3511,7 +3526,7 @@ class MainActivity : AppCompatActivity() {
                 text = formatSpeedMenu(r)
                 textSize = 13f
                 gravity = android.view.Gravity.CENTER
-                setPadding(dp(18), dp(8), dp(18), dp(8))
+                setPadding(dp(16), dp(5), dp(16), dp(5))
                 setOnClickListener {
                     setActiveVideoPlaybackRate(r)
                     refreshSpeedHighlights()
@@ -3545,6 +3560,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 if (videoScreenLocked) return@setOnClickListener
                 speedPicker.visibility = View.GONE
+                videoOverlayRoot?.findViewWithTag<View>("video_left_menu")?.visibility = View.GONE
                 val show = fitPicker.visibility != View.VISIBLE
                 if (show) {
                     refreshFitHighlights()
@@ -3596,25 +3612,9 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val btnExternalPlayer = ImageButton(this).apply {
-            setImageResource(R.drawable.ic_open_external)
-            setColorFilter(Color.WHITE)
-            background = null
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            contentDescription = "Abrir em player externo"
-            setOnClickListener {
-                if (videoScreenLocked) return@setOnClickListener
-                speedPicker.visibility = View.GONE
-                fitPicker.visibility = View.GONE
-                openActiveVideoInExternalPlayer()
-                scheduleHideVideoControls()
-            }
-        }
-
         controlsBar.addView(btnSpeed, LinearLayout.LayoutParams(dp(44), dp(40)))
-        controlsBar.addView(btnFit, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
-        controlsBar.addView(btnOrientation, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
-        controlsBar.addView(btnExternalPlayer, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
+        controlsBar.addView(btnFit, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(10) })
+        controlsBar.addView(btnOrientation, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(10) })
 
         val btnLock = ImageButton(this).apply {
             setImageResource(R.drawable.ic_lock)
@@ -3632,8 +3632,11 @@ class MainActivity : AppCompatActivity() {
                 btnOrientation.isEnabled = !videoScreenLocked
                 btnSpeed.isEnabled = !videoScreenLocked
                 btnFit.isEnabled = !videoScreenLocked
+                speedBadgePill.isEnabled = !videoScreenLocked
+                speedBadgePill.alpha = if (videoScreenLocked) 0.35f else 1f
                 speedPicker.visibility = View.GONE
                 fitPicker.visibility = View.GONE
+                videoOverlayRoot?.findViewWithTag<View>("video_left_menu")?.visibility = View.GONE
                 showVideoHud(if (videoScreenLocked) "Tela bloqueada" else "Tela desbloqueada")
                 if (!videoScreenLocked) scheduleHideVideoControls()
             }
@@ -3657,6 +3660,7 @@ class MainActivity : AppCompatActivity() {
         var videoMutedOn = false
 
         val leftOptionsMenu = LinearLayout(this).apply {
+            tag = "video_left_menu"
             visibility = View.GONE
             orientation = LinearLayout.VERTICAL
             setPadding(0, dp(6), 0, dp(6))

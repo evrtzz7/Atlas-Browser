@@ -52,8 +52,8 @@ jobs:
       - name: Compute versionCode
         id: version
         run: |
-          VERSION_CODE=$((GITHUB_RUN_NUMBER + 27))
-          VERSION_NAME="0.0.9"
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 28))
+          VERSION_NAME="0.1.0"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
           echo "Using versionCode=$VERSION_CODE (versionName=$VERSION_NAME)"
