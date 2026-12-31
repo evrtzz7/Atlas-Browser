@@ -3393,7 +3393,34 @@ class MainActivity : AppCompatActivity() {
             return if (rate == rate.toInt().toFloat()) "${rate.toInt()}.0" else "$rate"
         }
 
+        val speedBadgePill = TextView(this).apply {
+            text = formatSpeedShort(videoPlaybackSpeed).uppercase()
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            setTypeface(null, android.graphics.Typeface.NORMAL)
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor("#8814161A"))
+                cornerRadius = dp(12).toFloat()
+            }
+            contentDescription = "Nível de velocidade atual"
+        }
+
+        val speedStepValue = TextView(this).apply {
+            text = formatSpeedShort(videoPlaybackSpeed)
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            gravity = android.view.Gravity.CENTER
+            setTypeface(null, android.graphics.Typeface.NORMAL)
+        }
+
+        lateinit var btnSpeed: TextView
+
         fun refreshSpeedHighlights() {
+            val shortTxt = formatSpeedShort(videoPlaybackSpeed)
+            speedBadgePill.text = shortTxt.uppercase()
+            speedStepValue.text = shortTxt
+            if (::btnSpeed.isInitialized) btnSpeed.text = shortTxt
             speedButtons.forEach { (rate, tv) ->
                 val active = abs(rate - videoPlaybackSpeed) < 0.01f
                 tv.setBackgroundColor(if (active) Color.parseColor("#38FFFFFF") else Color.TRANSPARENT)
@@ -3402,7 +3429,45 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        val btnSpeed = TextView(this).apply {
+        fun stepSpeedBy(delta: Float) {
+            val next = (((videoPlaybackSpeed + delta) * 4f).roundToInt() / 4f).coerceIn(0.25f, 4.0f)
+            setActiveVideoPlaybackRate(next)
+            refreshSpeedHighlights()
+            videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
+        }
+
+        val stepRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(6), dp(4), dp(6), dp(6))
+        }
+        val btnSpeedMinus = TextView(this).apply {
+            text = "-"
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener { stepSpeedBy(-0.25f) }
+        }
+        val btnSpeedPlus = TextView(this).apply {
+            text = "+"
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            setOnClickListener { stepSpeedBy(0.25f) }
+        }
+        stepRow.addView(btnSpeedMinus)
+        stepRow.addView(speedStepValue, LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT))
+        stepRow.addView(btnSpeedPlus)
+        speedPicker.addView(stepRow)
+
+        val stepDivider = View(this).apply {
+            setBackgroundColor(Color.parseColor("#26FFFFFF"))
+        }
+        speedPicker.addView(stepDivider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
+
+        btnSpeed = TextView(this).apply {
             text = formatSpeedShort(videoPlaybackSpeed)
             setTextColor(Color.WHITE)
             textSize = 13f
@@ -3425,6 +3490,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        speedBadgePill.setOnClickListener {
+            btnSpeed.performClick()
+        }
+        overlay.addView(
+            speedBadgePill,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.TOP or android.view.Gravity.START
+            ).apply {
+                topMargin = dp(60)
+                marginStart = dp(12)
+            }
+        )
+
         speeds.forEach { r ->
             val tv = TextView(this).apply {
                 text = formatSpeedMenu(r)
@@ -3433,18 +3513,17 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(18), dp(8), dp(18), dp(8))
                 setOnClickListener {
                     setActiveVideoPlaybackRate(r)
-                    btnSpeed.text = formatSpeedShort(r)
                     refreshSpeedHighlights()
                     speedPicker.visibility = View.GONE
                     scheduleHideVideoControls()
                 }
             }
             speedButtons.add(r to tv)
-            speedPicker.addView(tv, LinearLayout.LayoutParams(dp(64), LinearLayout.LayoutParams.WRAP_CONTENT))
+            speedPicker.addView(tv, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         refreshSpeedHighlights()
 
-        val fitModes = arrayOf("contain" to "Ajustar", "cover" to "Preencher", "fill" to "Esticar")
+        val fitModes = arrayOf("contain" to "Ajustar", "cover" to "Preencher", "fill" to "Esticar", "none" to "Original")
         val fitButtons = mutableListOf<Pair<String, TextView>>()
 
         fun refreshFitHighlights() {
@@ -3573,8 +3652,87 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        var videoLoopOn = false
+        var videoMutedOn = false
+
+        val leftOptionsMenu = LinearLayout(this).apply {
+            visibility = View.GONE
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(6), 0, dp(6))
+            background = makePickerBg()
+        }
+
+        fun addLeftMenuOption(label: String, onClick: (TextView) -> Unit): TextView {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.NORMAL)
+                setPadding(dp(16), dp(10), dp(16), dp(10))
+                setOnClickListener {
+                    onClick(this)
+                    leftOptionsMenu.visibility = View.GONE
+                    scheduleHideVideoControls()
+                }
+            }
+            leftOptionsMenu.addView(tv, LinearLayout.LayoutParams(dp(168), LinearLayout.LayoutParams.WRAP_CONTENT))
+            return tv
+        }
+
+        addLeftMenuOption("Repetir vídeo: Não") { tv ->
+            videoLoopOn = !videoLoopOn
+            val js = "(function(){var l=document.querySelectorAll('video');for(var i=0;i<l.length;i++){try{l[i].loop=$videoLoopOn;}catch(e){}}return l.length;})();"
+            currentTab()?.webView?.evaluateJavascript(js, null)
+            tv.text = if (videoLoopOn) "Repetir vídeo: Sim" else "Repetir vídeo: Não"
+            showVideoHud(if (videoLoopOn) "Repetição ativada" else "Repetição desativada")
+        }
+        addLeftMenuOption("Silenciar áudio: Não") { tv ->
+            videoMutedOn = !videoMutedOn
+            val js = "(function(){var l=document.querySelectorAll('video');for(var i=0;i<l.length;i++){try{l[i].muted=$videoMutedOn;}catch(e){}}return l.length;})();"
+            currentTab()?.webView?.evaluateJavascript(js, null)
+            tv.text = if (videoMutedOn) "Silenciar áudio: Sim" else "Silenciar áudio: Não"
+            showVideoHud(if (videoMutedOn) "Áudio silenciado" else "Áudio ativado")
+        }
+        addLeftMenuOption("Mini janela (PiP)") {
+            enterVideoPipMode()
+        }
+        addLeftMenuOption("Player externo") {
+            openActiveVideoInExternalPlayer()
+        }
+
+        val btnLeftMore = TextView(this).apply {
+            text = "⋮"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            gravity = android.view.Gravity.CENTER
+            setTypeface(null, android.graphics.Typeface.NORMAL)
+            setShadowLayer(4f, 0f, 1f, Color.parseColor("#CC000000"))
+            contentDescription = "Mais opções do vídeo"
+            setOnClickListener {
+                if (videoScreenLocked) return@setOnClickListener
+                speedPicker.visibility = View.GONE
+                fitPicker.visibility = View.GONE
+                val show = leftOptionsMenu.visibility != View.VISIBLE
+                leftOptionsMenu.visibility = if (show) View.VISIBLE else View.GONE
+                if (show) videoOverlayHandler.removeCallbacks(hideVideoControlsRunnable)
+                else scheduleHideVideoControls()
+            }
+        }
+
+        overlay.addView(
+            leftOptionsMenu,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            ).apply {
+                marginStart = dp(60)
+            }
+        )
+
         leftBar.addView(btnLock, LinearLayout.LayoutParams(dp(42), dp(42)))
         leftBar.addView(btnPip, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(10) })
+        leftBar.addView(btnLeftMore, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(6) })
 
         overlay.addView(
             leftBar,
