@@ -4,6 +4,13 @@ object PrivacyScripts {
     val WEBRTC_BLOCK_JS: String = """
         (function(){
           try {
+            var shouldBlock = true;
+            if (window.AtlasPolicy && typeof window.AtlasPolicy.shouldBlockWebRtc === 'function') {
+              try {
+                shouldBlock = Boolean(window.AtlasPolicy.shouldBlockWebRtc(location.href || ''));
+              } catch(_) { shouldBlock = true; }
+            }
+            if (!shouldBlock) return;
             if (window.__atlas_webrtc_blocked) return;
             window.__atlas_webrtc_blocked = true;
             var noop = function(){ throw new DOMException('WebRTC disabled by Atlas', 'NotAllowedError'); };

@@ -123,11 +123,6 @@
             android:summary="Exibe atalho discreto quando mídia for detectada"
             android:defaultValue="true" />
         <SwitchPreferenceCompat
-            android:key="disable_predictive_back"
-            android:title="Desativar gesto de voltar preditivo"
-            android:summary="Usa comportamento clássico ao voltar"
-            android:defaultValue="false" />
-        <SwitchPreferenceCompat
             android:key="web_debug_enabled"
             android:title="Depuração de página da web"
             android:summary="Habilita inspeção remota via Chrome DevTools"

@@ -19,7 +19,11 @@ if (!hasReleaseSigning) {
 
 def computedVersionCode = project.hasProperty('versionCodeOverride')
     ? project.property('versionCodeOverride').toString().trim().toInteger()
-    : 23
+    : 24
+
+def computedVersionName = project.hasProperty('versionNameOverride')
+    ? project.property('versionNameOverride').toString().trim()
+    : "0.0.7"
 
 android {
     namespace 'com.project.atlas'
@@ -45,7 +49,7 @@ android {
         minSdk 26
         targetSdk 37
         versionCode computedVersionCode
-        versionName "0.0.6"
+        versionName computedVersionName
     }
 
     buildTypes {

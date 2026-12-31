@@ -1476,11 +1476,38 @@ object AtlasDownloader {
             val doneValues = ContentValues().apply {
                 put(MediaStore.Downloads.IS_PENDING, 0)
             }
-            val updated = appCtx.contentResolver.update(mediaUri, doneValues, null, null)
+            var updated = appCtx.contentResolver.update(mediaUri, doneValues, null, null)
             if (updated <= 0) {
-                runCatching { appCtx.contentResolver.update(mediaUri, doneValues, null, null) }
+                updated = runCatching {
+                    appCtx.contentResolver.update(mediaUri, doneValues, null, null)
+                }.getOrDefault(0)
+            }
+            if (updated <= 0) {
+                throw IOException("Falha ao finalizar arquivo no MediaStore (IS_PENDING)")
             }
         }
+    }
+
+    fun cleanupPendingMediaStoreOrphans(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val appCtx = context.applicationContext
+        Thread {
+            runCatching {
+                val cutoffSeconds = (System.currentTimeMillis() / 1000L) - 3600L
+                val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                val projection = arrayOf(MediaStore.Downloads._ID)
+                val selection = "${MediaStore.Downloads.IS_PENDING} = 1 AND ${MediaStore.Downloads.OWNER_PACKAGE_NAME} = ? AND ${MediaStore.Downloads.DATE_MODIFIED} < ?"
+                val args = arrayOf(appCtx.packageName, cutoffSeconds.toString())
+                appCtx.contentResolver.query(collection, projection, selection, args, null)?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Downloads._ID)
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idCol)
+                        val orphanUri = android.content.ContentUris.withAppendedId(collection, id)
+                        runCatching { appCtx.contentResolver.delete(orphanUri, null, null) }
+                    }
+                }
+            }
+        }.start()
     }
 
     private fun cleanupOutput(appCtx: Context, mediaUri: Uri?, legacyFile: File?) {

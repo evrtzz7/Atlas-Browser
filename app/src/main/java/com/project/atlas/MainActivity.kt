@@ -228,11 +228,12 @@ class MainActivity : AppCompatActivity() {
                 if (!bridge) return false;
                 var fname = a.getAttribute('download') || '';
                 if (isData) {
-                  if (typeof bridge.onBlobData === 'function') {
-                    bridge.onBlobData(href, fname, '');
-                    return true;
-                  }
-                  return false;
+                  fetch(href).then(function(r) { return r.blob(); }).then(function(blob) {
+                    streamToBridge(blob, fname, blob.type || '');
+                  }).catch(function(err) {
+                    if (typeof bridge.onBlobError === 'function') bridge.onBlobError(String(err));
+                  });
+                  return true;
                 }
                 var cached = window.__atlasBlobCache && window.__atlasBlobCache[href];
                 if (cached) {
@@ -559,6 +560,7 @@ class MainActivity : AppCompatActivity() {
 
         val pendingMask = DataCleaner.consumePendingWipe(this)
         AdBlocker.syncFromPrefs(this)
+        AtlasDownloader.cleanupPendingMediaStoreOrphans(this)
         applyOrientation()
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -1670,6 +1672,7 @@ class MainActivity : AppCompatActivity() {
         wv.setLayerType(View.LAYER_TYPE_NONE, null)
         wv.addJavascriptInterface(AtlasJsBridge(this), "AtlasBridge")
         wv.addJavascriptInterface(AtlasBlobBridge(this), "AtlasBlobBridge")
+        wv.addJavascriptInterface(AtlasPolicyBridge(this), "AtlasPolicy")
         val s = wv.settings
         s.javaScriptEnabled = AppSettings.jsEnabled(this)
         // armazenamento local ligado tambem na aba anonima: o perfil dela e isolado e apagado ao fechar
@@ -1694,7 +1697,10 @@ class MainActivity : AppCompatActivity() {
         s.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             val am = getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
-            val enablePreRaster = am != null && !am.isLowRamDevice && am.memoryClass >= 256
+            val memInfo = android.app.ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            val sixGbBytes = 6L * 1024L * 1024L * 1024L
+            val enablePreRaster = am != null && !am.isLowRamDevice && memInfo.totalMem >= sixGbBytes
             s.offscreenPreRaster = enablePreRaster
         }
         val initialSite = SiteSettingsStore.resolve(this, tab.url)
@@ -1707,9 +1713,7 @@ class MainActivity : AppCompatActivity() {
         applyUserAgent(wv, resolveEffectiveDesktopMode(tab, initialSite))
 
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            if (AppSettings.webrtcBlock(this)) {
-                runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
-            }
+            runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.WEBRTC_BLOCK_JS, setOf("*")) }
             runCatching { WebViewCompat.addDocumentStartJavaScript(wv, BLOB_INTERCEPTOR_JS, setOf("*")) }
             if (initialSite.adBlockEnabled && AppSettings.blockAds(this)) {
                 runCatching { WebViewCompat.addDocumentStartJavaScript(wv, PrivacyScripts.AD_SHIELD_JS, setOf("*")) }
@@ -1823,7 +1827,7 @@ class MainActivity : AppCompatActivity() {
                 AdBlocker.resetTabCounter(tab.id)
                 NetworkLogStore.clearTab(tab.id)
                 if (tab == currentTab()) updateChrome(layoutChanged = false)
-                if (AppSettings.webrtcBlock(this@MainActivity)) {
+                if (resolved.webrtcDisabled) {
                     view?.evaluateJavascript(PrivacyScripts.WEBRTC_BLOCK_JS, null)
                 }
                 if (resolved.adBlockEnabled && AppSettings.jsEnabled(this@MainActivity)) {
@@ -4715,6 +4719,16 @@ class MainActivity : AppCompatActivity() {
             val tabId = activity.currentTab()?.id ?: return
             NetworkLogStore.recordMedia(url, tabId, kindHint = kind, source = "dom")
             activity.scheduleDetectorPillUpdate()
+        }
+    }
+
+    private class AtlasPolicyBridge(private val activity: MainActivity) {
+        @JavascriptInterface
+        fun shouldBlockWebRtc(url: String?): Boolean {
+            return runCatching {
+                val target = url?.takeIf { it.isNotBlank() } ?: ""
+                SiteSettingsStore.resolve(activity.applicationContext, target).webrtcDisabled
+            }.getOrDefault(true)
         }
     }
 

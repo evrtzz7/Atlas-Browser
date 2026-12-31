@@ -52,9 +52,11 @@ jobs:
       - name: Compute versionCode
         id: version
         run: |
-          VERSION_CODE=$((GITHUB_RUN_NUMBER + 23))
+          VERSION_CODE=$((GITHUB_RUN_NUMBER + 24))
+          VERSION_NAME="0.0.7"
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
-          echo "Using versionCode=$VERSION_CODE (versionName=0.0.6)"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "Using versionCode=$VERSION_CODE (versionName=$VERSION_NAME)"
 
       - name: Build Release APK
         env:
@@ -62,7 +64,7 @@ jobs:
           ATLAS_KEY_ALIAS: ${{ secrets.ATLAS_KEY_ALIAS }}
           ATLAS_KEY_PASSWORD: ${{ secrets.ATLAS_KEY_PASSWORD }}
         run: |
-          gradle assembleRelease -PversionCodeOverride="${{ steps.version.outputs.code }}" --stacktrace --no-daemon
+          gradle assembleRelease -PversionCodeOverride="${{ steps.version.outputs.code }}" -PversionNameOverride="${{ steps.version.outputs.name }}" --stacktrace --no-daemon
 
       - name: Remove temporary release keystore
         if: always()
