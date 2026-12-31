@@ -3414,13 +3414,13 @@ class MainActivity : AppCompatActivity() {
             setTypeface(null, android.graphics.Typeface.NORMAL)
         }
 
-        lateinit var btnSpeed: TextView
+        var btnSpeedRef: TextView? = null
 
         fun refreshSpeedHighlights() {
             val shortTxt = formatSpeedShort(videoPlaybackSpeed)
             speedBadgePill.text = shortTxt.uppercase()
             speedStepValue.text = shortTxt
-            if (::btnSpeed.isInitialized) btnSpeed.text = shortTxt
+            btnSpeedRef?.text = shortTxt
             speedButtons.forEach { (rate, tv) ->
                 val active = abs(rate - videoPlaybackSpeed) < 0.01f
                 tv.setBackgroundColor(if (active) Color.parseColor("#38FFFFFF") else Color.TRANSPARENT)
@@ -3467,7 +3467,7 @@ class MainActivity : AppCompatActivity() {
         }
         speedPicker.addView(stepDivider, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 1))
 
-        btnSpeed = TextView(this).apply {
+        val btnSpeed = TextView(this).apply {
             text = formatSpeedShort(videoPlaybackSpeed)
             setTextColor(Color.WHITE)
             textSize = 13f
@@ -3490,6 +3490,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        btnSpeedRef = btnSpeed
         speedBadgePill.setOnClickListener {
             btnSpeed.performClick()
         }
