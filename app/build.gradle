@@ -19,11 +19,11 @@ if (!hasReleaseSigning) {
 
 def computedVersionCode = project.hasProperty('versionCodeOverride')
     ? project.property('versionCodeOverride').toString().trim().toInteger()
-    : 24
+    : 25
 
 def computedVersionName = project.hasProperty('versionNameOverride')
     ? project.property('versionNameOverride').toString().trim()
-    : "0.0.7"
+    : "0.0.8"
 
 android {
     namespace 'com.project.atlas'

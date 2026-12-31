@@ -2995,6 +2995,53 @@ class MainActivity : AppCompatActivity() {
         showVideoHud(label)
     }
 
+    private fun openActiveVideoInExternalPlayer() {
+        val js = """
+            (function() {
+              var fs = document.fullscreenElement || document.webkitFullscreenElement;
+              var scope = fs || document;
+              var v = (fs && fs.tagName === 'VIDEO') ? fs : null;
+              if (!v) {
+                var list = scope.querySelectorAll('video');
+                for (var i = 0; i < list.length; i++) {
+                  if (!list[i].paused && !list[i].ended) { v = list[i]; break; }
+                }
+                if (!v && list.length > 0) v = list[0];
+              }
+              if (!v) return '';
+              return v.currentSrc || v.src || '';
+            })();
+        """.trimIndent()
+        val wv = currentTab()?.webView ?: run {
+            showVideoHud("Nenhum vídeo ativo")
+            return
+        }
+        wv.evaluateJavascript(js) { raw ->
+            val cleaned = raw?.trim()?.trim('"')
+                ?.replace("\\/", "/")
+                ?.replace("\u003d", "=")
+                ?.replace("\u0026", "&")
+                ?: ""
+            if (cleaned.isBlank() || cleaned == "null") {
+                showVideoHud("URL do vídeo não encontrada")
+                return@evaluateJavascript
+            }
+            if (cleaned.startsWith("blob:", ignoreCase = true) || cleaned.startsWith("data:", ignoreCase = true)) {
+                showVideoHud("Stream protegido (blob/data)")
+                return@evaluateJavascript
+            }
+            runCatching {
+                val intent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(Uri.parse(cleaned), "video/*")
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                startActivity(Intent.createChooser(intent, "Abrir vídeo em"))
+            }.onFailure {
+                showVideoHud("Nenhum player externo encontrado")
+            }
+        }
+    }
+
     private fun attachVideoOverlay(container: FrameLayout) {
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -3006,6 +3053,16 @@ class MainActivity : AppCompatActivity() {
         var startVolume = 0
         var pendingSeekSec = 0
         var activeGesture = 0 // 0=none, 1=brightness, 2=volume, 3=horizontal seek
+        var holdSpeedActive = false
+        var speedBeforeHold = 1.0f
+        val holdSpeedRunnable = Runnable {
+            if (!videoScreenLocked && activeGesture == 0) {
+                holdSpeedActive = true
+                speedBeforeHold = videoPlaybackSpeed
+                setActiveVideoPlaybackRate(2.0f)
+                showVideoHud("2.0× (segurando)")
+            }
+        }
 
         val hitRect = Rect()
         val isOnVideoButton: (Float, Float) -> Boolean = { x, y ->
@@ -3042,6 +3099,7 @@ class MainActivity : AppCompatActivity() {
                 override fun onDown(e: MotionEvent): Boolean = true
 
                 override fun onDoubleTap(e: MotionEvent): Boolean {
+                    videoOverlayHandler.removeCallbacks(holdSpeedRunnable)
                     if (videoScreenLocked) return false
                     if (isOnVideoButton(e.x, e.y)) return false
                     val rootW = videoOverlayRoot?.width ?: resources.displayMetrics.widthPixels
@@ -3069,14 +3127,22 @@ class MainActivity : AppCompatActivity() {
                         downY = ev.y
                         activeGesture = 0
                         pendingSeekSec = 0
+                        holdSpeedActive = false
                         val lp = window.attributes
                         startBrightness = if (lp.screenBrightness in 0.01f..1.0f) lp.screenBrightness else 0.5f
                         startVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        videoOverlayHandler.removeCallbacks(holdSpeedRunnable)
+                        if (!isOnVideoButton(downX, downY)) {
+                            videoOverlayHandler.postDelayed(holdSpeedRunnable, 420L)
+                        }
                         return false
                     }
                     MotionEvent.ACTION_MOVE -> {
                         val dx = ev.x - downX
                         val dy = ev.y - downY
+                        if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                            videoOverlayHandler.removeCallbacks(holdSpeedRunnable)
+                        }
                         if (abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.25f) {
                             activeGesture = if (downX < width / 2f) 2 else 1 // esquerdo = audio/volume, direito = brilho
                             return true
@@ -3084,6 +3150,14 @@ class MainActivity : AppCompatActivity() {
                         if (abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.25f && !isOnVideoButton(downX, downY)) {
                             activeGesture = 3
                             return true
+                        }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        videoOverlayHandler.removeCallbacks(holdSpeedRunnable)
+                        if (holdSpeedActive) {
+                            holdSpeedActive = false
+                            setActiveVideoPlaybackRate(speedBeforeHold)
+                            scheduleHideVideoControls()
                         }
                     }
                 }
@@ -3124,7 +3198,11 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (activeGesture == 3 && pendingSeekSec != 0) {
+                        videoOverlayHandler.removeCallbacks(holdSpeedRunnable)
+                        if (holdSpeedActive) {
+                            holdSpeedActive = false
+                            setActiveVideoPlaybackRate(speedBeforeHold)
+                        } else if (activeGesture == 3 && pendingSeekSec != 0) {
                             seekActiveVideo(pendingSeekSec)
                         }
                         pendingSeekSec = 0
@@ -3132,6 +3210,11 @@ class MainActivity : AppCompatActivity() {
                         scheduleHideVideoControls()
                     }
                     MotionEvent.ACTION_CANCEL -> {
+                        videoOverlayHandler.removeCallbacks(holdSpeedRunnable)
+                        if (holdSpeedActive) {
+                            holdSpeedActive = false
+                            setActiveVideoPlaybackRate(speedBeforeHold)
+                        }
                         pendingSeekSec = 0
                         activeGesture = 0
                         scheduleHideVideoControls()
@@ -3176,7 +3259,7 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setTextColor(Color.WHITE)
             textSize = 14f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(null, android.graphics.Typeface.NORMAL)
             setPadding(dp(16), dp(8), dp(16), dp(8))
             setBackgroundResource(R.drawable.bg_popup_dark)
         }
@@ -3219,7 +3302,7 @@ class MainActivity : AppCompatActivity() {
         val sideValue = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 12f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTypeface(null, android.graphics.Typeface.NORMAL)
             text = "50%"
         }
         sideHud.addView(sideTitle)
@@ -3315,7 +3398,7 @@ class MainActivity : AppCompatActivity() {
                 val active = abs(rate - videoPlaybackSpeed) < 0.01f
                 tv.setBackgroundColor(if (active) Color.parseColor("#38FFFFFF") else Color.TRANSPARENT)
                 tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#CCFFFFFF"))
-                tv.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                tv.setTypeface(null, android.graphics.Typeface.NORMAL)
             }
         }
 
@@ -3323,7 +3406,7 @@ class MainActivity : AppCompatActivity() {
             text = formatSpeedShort(videoPlaybackSpeed)
             setTextColor(Color.WHITE)
             textSize = 13f
-            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTypeface(null, android.graphics.Typeface.NORMAL)
             gravity = android.view.Gravity.CENTER
             setShadowLayer(4f, 0f, 1f, Color.parseColor("#CC000000"))
             contentDescription = "Velocidade de reprodução"
@@ -3369,7 +3452,7 @@ class MainActivity : AppCompatActivity() {
                 val active = mode == videoScaleMode
                 tv.setBackgroundColor(if (active) Color.parseColor("#38FFFFFF") else Color.TRANSPARENT)
                 tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#CCFFFFFF"))
-                tv.setTypeface(null, if (active) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                tv.setTypeface(null, android.graphics.Typeface.NORMAL)
             }
         }
 
@@ -3433,9 +3516,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val btnExternalPlayer = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_open_external)
+            setColorFilter(Color.WHITE)
+            background = null
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            contentDescription = "Abrir em player externo"
+            setOnClickListener {
+                if (videoScreenLocked) return@setOnClickListener
+                speedPicker.visibility = View.GONE
+                fitPicker.visibility = View.GONE
+                openActiveVideoInExternalPlayer()
+                scheduleHideVideoControls()
+            }
+        }
+
         controlsBar.addView(btnSpeed, LinearLayout.LayoutParams(dp(44), dp(40)))
         controlsBar.addView(btnFit, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
         controlsBar.addView(btnOrientation, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
+        controlsBar.addView(btnExternalPlayer, LinearLayout.LayoutParams(dp(42), dp(42)).apply { topMargin = dp(8) })
 
         val btnLock = ImageButton(this).apply {
             setImageResource(R.drawable.ic_lock)
